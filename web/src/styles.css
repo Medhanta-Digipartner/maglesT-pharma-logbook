@@ -551,3 +551,9 @@ table.register td:last-child, table.register th:last-child { padding-right: 16px
 .actions { flex-wrap: wrap; }
 .table-wrap { max-width: 100%; background: linear-gradient(to right, var(--surface, #fff) 30%, transparent), linear-gradient(to left, var(--surface, #fff) 30%, transparent) 100% 0, linear-gradient(to right, rgba(0,0,0,.12), transparent 8px), linear-gradient(to left, rgba(0,0,0,.12), transparent 8px) 100% 0; background-repeat: no-repeat; background-size: 30px 100%, 30px 100%, 8px 100%, 8px 100%; background-attachment: local, local, scroll, scroll; }
 @media (max-width: 640px) { dl.details { grid-template-columns: minmax(0, 1fr); } dl.details dd { overflow-wrap: anywhere; } }
+/* owner 2026-11-14: dues divided by equipment, engineering systems, instruments and areas; long groups fold */
+.chip-n { margin-left: 4px; font-variant-numeric: tabular-nums; opacity: .8; }
+.due-group { display: grid; gap: 6px; min-width: 0; } .due-group + .due-group { margin-top: 6px; }
+.due-group h4 { margin: 4px 0 0; font-size: .74rem; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+.due-group h4 span { background: #efe9e4; border-radius: 99px; padding: 0 7px; font-size: .72rem; color: var(--brand-grey); }
+.due-more { justify-self: start; font-size: .84rem; min-height: 0; padding: 2px 4px; }

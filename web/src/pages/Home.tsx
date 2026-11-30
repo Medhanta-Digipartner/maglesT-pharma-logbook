@@ -111,7 +111,8 @@ function ItemList({ items, onOpen, note }: { items: Item[]; onOpen: (id: number)
 
 const SCOPES: { key: string; label: string; test: (e: Equipment) => boolean }[] = [
   { key: 'all', label: 'All', test: () => true },
-  { key: 'equipment', label: 'Equipment', test: (e) => e.kind === 'equipment' },
+  { key: 'equipment', label: 'Equipment', test: (e) => (e.group ?? e.kind) === 'equipment' },
+  { key: 'system', label: 'Engineering systems', test: (e) => e.group === 'system' },
   { key: 'instrument', label: 'Instruments', test: (e) => e.kind === 'instrument' },
   { key: 'operation', label: 'Operation-based rooms', test: (e) => e.kind === 'area' && e.cleaningBasis !== 'frequency' },
   { key: 'frequency', label: 'Frequency-based rooms', test: (e) => e.kind === 'area' && e.cleaningBasis === 'frequency' },
@@ -175,7 +176,7 @@ function StatusGraph({ items, onOpen }: { items: Item[]; onOpen: (id: number) =>
     <section className="dash-panel" aria-label="Status of the plant">
       <div className="panel-head">
         <h2>Status of the plant</h2>
-        <div className="chips" role="tablist">{SCOPES.map((s) => <button key={s.key} role="tab" aria-selected={scope === s.key} className={scope === s.key ? 'scope-chip on' : 'scope-chip'} onClick={() => { setScope(s.key); setSub(null); }}>{s.label}</button>)}</div>
+        <div className="chips" role="tablist">{SCOPES.filter((s) => s.key !== 'system' || scope === 'system' || items.some((i) => i.eq.group === 'system')).map((s) => <button key={s.key} role="tab" aria-selected={scope === s.key} className={scope === s.key ? 'scope-chip on' : 'scope-chip'} onClick={() => { setScope(s.key); setSub(null); }}>{s.label}</button>)}</div>
       </div>
       <div className="graph">
         <Donut parts={parts} center={`${shown.length ? Math.round((ready / shown.length) * 100) : 0}%`} sub="ready" onPick={pick} picked={zoom} />
@@ -194,7 +195,15 @@ function StatusGraph({ items, onOpen }: { items: Item[]; onOpen: (id: number) =>
 }
 
 // ---- dues in four columns ----
+// Owner 2026-11-14: dues divided by equipment, engineering systems (D-42a), instruments and areas (a filter on top,
+// groups inside each column); a group longer than 6 folds.
+type Group = 'equipment' | 'instrument' | 'area' | 'system';
+const KINDS: { key: Group; label: string }[] = [
+  { key: 'equipment', label: 'Equipment' }, { key: 'instrument', label: 'Instruments' }, { key: 'area', label: 'Areas' }, { key: 'system', label: 'Engineering systems' }];
+const groupOfEq = (e: Equipment): Group => e.group ?? e.kind;
 function DueColumns({ items, onOpen }: { items: Item[]; onOpen: (id: number) => void }) {
+  const [kind, setKind] = useState<'all' | Group>('all');
+  const [open, setOpen] = useState<Record<string, boolean>>({});
   const cleaning = items.filter((i) => i.st.deadline && (i.st.deadline.overdue || i.st.deadline.soon))
     .map((i) => ({ i, over: i.st.deadline!.overdue, when: i.st.deadline!.at, text: `${DEADLINE_LABEL[i.st.deadline!.kind]} · ${i.st.deadline!.overdue ? `overdue by ${timeLeft(i.st.deadline!.at)}` : `ends in ${timeLeft(i.st.deadline!.at)}`}` }));
   const col = (k: Due['kind']) => items.flatMap((i) => i.st.dues.filter((d) => d.kind === k && (d.overdue || d.soon))
@@ -203,21 +212,39 @@ function DueColumns({ items, onOpen }: { items: Item[]; onOpen: (id: number) => 
     { key: 'cleaning', title: 'Cleaning', rows: cleaning }, { key: 'pm', title: 'Preventive maintenance', rows: col('pm') },
     { key: 'cal', title: 'Calibration', rows: col('calibration') }, { key: 'rq', title: 'Requalification', rows: col('requalification') },
   ];
+  const all = cols.flatMap((c) => c.rows);
+  const n = (k: string) => all.filter((r) => k === 'all' || groupOfEq(r.i.eq) === k).length;
+  // Only the groups that have dues get a chip (a site without engineering systems sees no empty chip).
+  const chips = (['all', ...KINDS.map((k) => k.key)] as const).filter((k) => k === 'all' || k === kind || n(k) > 0);
+  const row = (r: (typeof cleaning)[number], key: string) => (
+    <button key={key} className={r.over ? 'due-row over' : 'due-row'} onClick={() => onOpen(r.i.eq.id)}>
+      <span className="due-code">{r.i.eq.code}</span><span className="due-name" title={r.i.eq.name}>{r.i.eq.name}</span><span className="due-when">{r.text}</span>
+    </button>
+  );
   return (
     <section className="dash-panel" aria-label="Dues">
-      <div className="panel-head"><h2>Dues</h2><span className="muted">due once 85 % of the allowed time has passed</span></div>
+      <div className="panel-head"><h2>Dues</h2><span className="muted">due once 85 % of the allowed time has passed</span>
+        <div className="chips" role="tablist" aria-label="Dues of">
+          {chips.map((k) => (
+            <button key={k} role="tab" aria-selected={kind === k} className={kind === k ? 'scope-chip on' : 'scope-chip'} onClick={() => setKind(k)}>
+              {k === 'all' ? 'All' : KINDS.find((x) => x.key === k)!.label} <b className="chip-n">{n(k)}</b></button>))}
+        </div></div>
       <div className="due-cols">
         {cols.map((c) => {
-          const rows = [...c.rows].sort((a, b) => Number(b.over) - Number(a.over) || a.when.localeCompare(b.when));
+          const rows = [...c.rows].filter((r) => kind === 'all' || groupOfEq(r.i.eq) === kind).sort((a, b) => Number(b.over) - Number(a.over) || a.when.localeCompare(b.when));
           const over = rows.filter((r) => r.over).length;
+          const groups = KINDS.filter((k) => kind === 'all' || k.key === kind).map((k) => ({ ...k, rows: rows.filter((r) => groupOfEq(r.i.eq) === k.key) })).filter((g) => g.rows.length);
           return (
             <div key={c.key} className="due-col" aria-label={`${c.title} dues`}>
               <div className="due-col-head"><h3>{c.title}</h3>
                 <span className="pill bad" hidden={!over}>{over} overdue</span><span className="pill warn" hidden={rows.length - over === 0}>{rows.length - over} due</span></div>
-              {rows.length === 0 ? <p className="all-good small"><span aria-hidden="true">✓</span> Nothing due</p> : rows.map((r, n) => (
-                <button key={n} className={r.over ? 'due-row over' : 'due-row'} onClick={() => onOpen(r.i.eq.id)}>
-                  <span className="due-code">{r.i.eq.code}</span><span className="due-name" title={r.i.eq.name}>{r.i.eq.name}</span><span className="due-when">{r.text}</span>
-                </button>
+              {rows.length === 0 ? <p className="all-good small"><span aria-hidden="true">✓</span> Nothing due</p> : groups.map((g) => (
+                <div key={g.key} className="due-group">
+                  <h4>{g.label} <span>{g.rows.length}</span></h4>
+                  {(open[`${c.key}-${g.key}`] ? g.rows : g.rows.slice(0, 6)).map((r, i) => row(r, `${g.key}-${i}`))}
+                  {g.rows.length > 6 && <button className="link due-more" onClick={() => setOpen({ ...open, [`${c.key}-${g.key}`]: !open[`${c.key}-${g.key}`] })}>
+                    {open[`${c.key}-${g.key}`] ? 'Show fewer' : `Show all ${g.rows.length}`}</button>}
+                </div>
               ))}
             </div>
           );
@@ -227,7 +254,6 @@ function DueColumns({ items, onOpen }: { items: Item[]; onOpen: (id: number) => 
   );
 }
 
-// A semicircle gauge that sweeps in (SVG + CSS animation).
 function Gauge({ value, color }: { value: number | null; color: string }) {
   const r = 70, c = Math.PI * r, v = Math.max(0, Math.min(100, value ?? 0));
   return (
