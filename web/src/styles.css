@@ -557,3 +557,5 @@ table.register td:last-child, table.register th:last-child { padding-right: 16px
 .due-group h4 { margin: 4px 0 0; font-size: .74rem; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); display: flex; gap: 6px; align-items: center; }
 .due-group h4 span { background: #efe9e4; border-radius: 99px; padding: 0 7px; font-size: .72rem; color: var(--brand-grey); }
 .due-more { justify-self: start; font-size: .84rem; min-height: 0; padding: 2px 4px; }
+/* owner 2026-11-14: the Logbooks page draws its cards 60 at a time */
+.show-more { text-align: center; margin: 16px 0; }
