@@ -75,7 +75,7 @@ main.page > h2 { margin: 26px 0 10px; }
   .menu-panel.open { display: grid; gap: 10px; position: absolute; top: 100%; left: 0; right: 0; padding: 10px 16px 16px; background: #fff;
     box-shadow: 0 10px 20px rgba(60, 40, 30, 0.12); border-top: 1px solid var(--line); max-height: calc(100vh - 70px); overflow-y: auto; }
   .menu-panel nav { flex-direction: column; flex-wrap: nowrap; }
-  .menu-panel nav .tab { text-align: left; width: 100%; min-height: 44px; }
+  .menu-panel nav .tab { display: flex; align-items: center; justify-content: flex-start; text-align: left; width: 100%; min-height: 44px; }
   .menu-panel .scan, .menu-panel .scan input { width: 100%; }
   .menu-panel .who { justify-content: space-between; border-top: 1px solid var(--line); padding-top: 8px; }
 }

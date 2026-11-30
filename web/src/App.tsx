@@ -42,14 +42,13 @@ export function App() {
 
   return (
     <>
-      <header className="bar">
+      <header className="bar" onKeyDown={(e) => { if (e.key === 'Escape') setMenuOpen(false); }}>
         <span className="brand"><img src="/brand/lead-mark.svg" alt="" /><span><b>Medhanta LEAD</b></span></span>
         <button type="button" className="menu-btn" aria-expanded={menuOpen} aria-controls="top-menu" onClick={() => setMenuOpen(!menuOpen)}>
           <span className="menu-icon" aria-hidden="true" />Menu
         </button>
         <div id="top-menu" className={menuOpen ? 'menu-panel open' : 'menu-panel'}
-          onClick={(e) => { if ((e.target as HTMLElement).closest('nav button')) setMenuOpen(false); }}
-          onKeyDown={(e) => { if (e.key === 'Escape') setMenuOpen(false); }}>
+          onClick={(e) => { if ((e.target as HTMLElement).closest('nav button')) setMenuOpen(false); }}>
         <nav>
           <button className={page === 'home' ? 'tab on' : 'tab'} onClick={() => setPage('home')}>Home</button>
           <button className={page === 'equipment' ? 'tab on' : 'tab'} onClick={() => { setOpenId(undefined); setPage('equipment'); }}>Logbooks</button>
