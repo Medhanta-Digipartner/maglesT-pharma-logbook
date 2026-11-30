@@ -59,6 +59,26 @@ main.page > h2 { margin: 26px 0 10px; }
 .link { text-decoration: underline; text-underline-offset: 3px; padding: 8px 4px; }
 .bar .link:hover { color: var(--brand); }
 .link.dark { color: var(--brand); padding-left: 0; }
+/* Phone width: logo + one Menu button; the links, the scan box and the user open below it as a list. */
+.menu-panel { display: contents; }
+.menu-btn { display: none; }
+@media (max-width: 640px) {
+  .bar { flex-wrap: nowrap; justify-content: space-between; padding: 8px 16px 11px; }
+  .brand { min-width: 0; }
+  .menu-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 14px; border: 1px solid var(--line-strong); border-radius: 10px;
+    background: #fff; color: var(--brand-grey); font: inherit; font-weight: 600; cursor: pointer; flex: none; }
+  .menu-btn[aria-expanded='true'] { background: var(--brand-soft); color: var(--brand); border-color: var(--brand); }
+  .menu-icon, .menu-icon::before, .menu-icon::after { display: block; width: 18px; height: 2px; border-radius: 2px; background: currentColor; position: relative; }
+  .menu-icon::before, .menu-icon::after { content: ''; position: absolute; left: 0; }
+  .menu-icon::before { top: -6px; } .menu-icon::after { top: 6px; }
+  .menu-panel { display: none; }
+  .menu-panel.open { display: grid; gap: 10px; position: absolute; top: 100%; left: 0; right: 0; padding: 10px 16px 16px; background: #fff;
+    box-shadow: 0 10px 20px rgba(60, 40, 30, 0.12); border-top: 1px solid var(--line); max-height: calc(100vh - 70px); overflow-y: auto; }
+  .menu-panel nav { flex-direction: column; flex-wrap: nowrap; }
+  .menu-panel nav .tab { text-align: left; width: 100%; min-height: 44px; }
+  .menu-panel .scan, .menu-panel .scan input { width: 100%; }
+  .menu-panel .who { justify-content: space-between; border-top: 1px solid var(--line); padding-top: 8px; }
+}
 
 /* Surfaces */
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; display: grid; gap: 12px; margin-bottom: 18px; box-shadow: var(--shadow); }
@@ -544,6 +564,19 @@ table.register td:last-child, table.register th:last-child { padding-right: 16px
 .due-row { grid-template-columns: auto minmax(0, 1fr); } .due-row .due-name { min-width: 0; }
 /* Long item names stay inside the Dues card (LEAD manual check 27 Nov). */
 .due-col { min-width: 0; grid-template-columns: minmax(0, 1fr); } .due-row { min-width: 0; width: 100%; box-sizing: border-box; overflow: hidden; }
+/* Display round 1 Dec: a long name ends in "…" inside the row (the row's start alignment had let the name grow past it);
+   panels never grow wider than the screen; the on-time rows stack on a phone. */
+.due-row .due-name { justify-self: stretch; max-width: 100%; min-width: 0; }
+.dash-panel { grid-template-columns: minmax(0, 1fr); } .dash-panel > * { min-width: 0; max-width: 100%; }
+@media (max-width: 640px) {
+  .ontime { gap: 14px; justify-content: center; }
+  .ontime-big, .ontime-rows { min-width: 0; max-width: 100%; }
+  .ontime-rows { flex: 1 1 100%; }
+  .ontime-row { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; }
+  .ontime-row .bar-track { grid-column: 1 / -1; grid-row: 2; }
+  .ontime-row small { grid-column: 1 / -1; grid-row: 3; }
+  .gauge { max-width: 100%; }
+}
 
 /* Work orders on a phone: filters and selects stay inside the card, tables scroll inside theirs. */
 .card.row label { min-width: 0; max-width: 100%; }

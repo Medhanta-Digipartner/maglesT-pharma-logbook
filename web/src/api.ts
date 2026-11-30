@@ -73,10 +73,10 @@ export interface Alert {
   createdAt: string;
 }
 
-// LB-19: times are shown in plant time with the zone label. D-49: days in words ("30 Jan 2027"), never ISO. On the
-// screens the year only when it is not this year ("20 Nov, 21:21 IST"); printed copies always carry it (server).
+// LB-19: times are shown in plant time with the zone label. D-49: days in words ("30 Jan 2027"), never ISO. The one
+// suite standard (owner, 30 Nov 2026): always the full year, 24-hour, "17 Nov 2026, 21:21 IST", screens and print alike.
 export function plantTime(iso: string | null): string {
-  return timeText(iso, { withYear: 'auto' });
+  return timeText(iso);
 }
 // A line of parts joined with " · "; empty parts are left out, so no "· ·".
 export const joinParts = (parts: (string | null | undefined)[]) => parts.map((p) => (p ?? '').trim()).filter(Boolean).join(' · ');
@@ -303,18 +303,19 @@ export interface Due { kind: 'pm' | 'calibration' | 'requalification'; due: stri
 export const DEADLINE_LABEL: Record<CleaningDeadline['kind'], string> = { dirty_hold: 'Dirty hold', clean_hold: 'Clean hold', frequency: 'Scheduled cleaning' };
 export const DUE_LABEL: Record<Due['kind'], string> = { pm: 'Preventive maintenance', calibration: 'Calibration', requalification: 'Requalification' };
 // Time left until (or past) a moment, in words: "2 h 15 min", "3 days 4 h".
+// A number and its unit never break apart on a narrow card (non-breaking space: "18 days 5 h", never "5" / "h").
 export function timeLeft(iso: string, now = Date.now()): string {
   const m = Math.round(Math.abs(new Date(iso).getTime() - now) / 60_000);
-  if (m < 60) return `${m} min`;
+  if (m < 60) return `${m}\u00a0min`;
   const h = Math.floor(m / 60);
-  if (h < 48) return `${h} h${m % 60 ? ` ${m % 60} min` : ''}`;
-  return `${Math.floor(h / 24)} days${h % 24 ? ` ${h % 24} h` : ''}`;
+  if (h < 48) return `${h}\u00a0h${m % 60 ? ` ${m % 60}\u00a0min` : ''}`;
+  return `${Math.floor(h / 24)}\u00a0days${h % 24 ? ` ${h % 24}\u00a0h` : ''}`;
 }
 // Days until (or past) a plant date, in words.
 export function daysLeft(date: string): string {
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
   const d = Math.round((Date.parse(date) - Date.parse(today)) / 86_400_000);
-  return d === 0 ? 'today' : d > 0 ? `in ${d} day${d === 1 ? '' : 's'}` : `${-d} day${d === -1 ? '' : 's'} overdue`;
+  return d === 0 ? 'today' : d > 0 ? `in ${d}\u00a0day${d === 1 ? '' : 's'}` : `${-d}\u00a0day${d === -1 ? '' : 's'} overdue`;
 }
 
 export const STATE_LABEL: Record<string, [string, string]> = {

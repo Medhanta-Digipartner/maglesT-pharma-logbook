@@ -61,12 +61,17 @@ describe('the check before use and the entry details read in words', () => {
     expect(dayText(new Date('2027-09-29T20:00:00Z'))).toBe('30 Sep 2027');
     expect(timeText('2027-09-30T09:35:00Z')).toBe('30 Sep 2027, 15:05 IST');
     expect(timeText('2027-09-29T18:40:00Z')).toBe('30 Sep 2027, 00:10 IST');
-    // Screens: the year only when it is not this year; printed copies always (TrueBatch rule).
-    const now = new Date('2026-11-20T12:00:00Z');
-    expect(timeText('2026-11-16T06:30:00Z', { withYear: 'auto', now })).toBe('16 Nov, 12:00 IST');
-    expect(timeText('2025-11-16T06:30:00Z', { withYear: 'auto', now })).toBe('16 Nov 2025, 12:00 IST');
-    expect(plantTime(new Date().toISOString())).not.toMatch(/\d{4},/);
+    // The suite standard (owner, 30 Nov 2026): screens carry the full year too, 24-hour, no am/pm.
+    expect(plantTime(new Date().toISOString())).toMatch(/^\d{1,2} [A-Z][a-z]{2} \d{4}, \d\d:\d\d IST$/);
     expect(plantTime('2020-01-01T06:30:00Z')).toBe('1 Jan 2020, 12:00 IST');
+    expect(plantTime('2026-11-17T15:51:00Z')).toBe('17 Nov 2026, 21:21 IST');
+    // One-digit day, September as "Sep", midnight as "00:xx", 18:30 UTC rolls to the next plant day.
+    expect(timeText('2026-09-04T18:35:00Z')).toBe('5 Sep 2026, 00:05 IST');
+    expect(timeText('2026-09-04T18:29:00Z')).toBe('4 Sep 2026, 23:59 IST');
+    expect(dayText(new Date('2026-09-04T18:30:00Z'))).toBe('5 Sep 2026');
+    // A bare calendar date is that day as written, whatever the zone.
+    expect(dayText('2026-09-01')).toBe('1 Sep 2026');
+    expect(dayText('2026-12-31', { tz: 'America/Los_Angeles' })).toBe('31 Dec 2026');
     expect(dayText(null)).toBe('—');
     const item = text(renderToStaticMarkup(createElement(UseCheck, { status: status({ dues: [
       { kind: 'pm', due: '2027-02-02', frequency: 'every 90 days', soon: false, overdue: false },

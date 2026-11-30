@@ -19,7 +19,7 @@ interface PendingData { lateAfterHours: number; total: number; forMe: Pending[];
   byDepartment: { department: string; normal: number; late: number }[] | null }
 
 const C = { ready: '#17803d', dirty: '#b7791f', due: '#f0b429', over: '#c0352b', life: '#a3195b', co: '#6b4fbb', use: '#1f63b8', grey: '#8a8f96' };
-const shortTime = (iso: string) => timeText(iso, { withYear: false, zone: '' });
+const shortTime = (iso: string) => timeText(iso);
 const age = (h: number) => (h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} days`);
 
 // ---- graph sections ----

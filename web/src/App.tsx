@@ -14,6 +14,8 @@ export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [page, setPage] = useState<Page>('home');
   const [openId, setOpenId] = useState<number | undefined>(undefined);
+  // Phone width: the links fold behind one Menu button (desktop shows them as before).
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -42,6 +44,12 @@ export function App() {
     <>
       <header className="bar">
         <span className="brand"><img src="/brand/lead-mark.svg" alt="" /><span><b>Medhanta LEAD</b></span></span>
+        <button type="button" className="menu-btn" aria-expanded={menuOpen} aria-controls="top-menu" onClick={() => setMenuOpen(!menuOpen)}>
+          <span className="menu-icon" aria-hidden="true" />Menu
+        </button>
+        <div id="top-menu" className={menuOpen ? 'menu-panel open' : 'menu-panel'}
+          onClick={(e) => { if ((e.target as HTMLElement).closest('nav button')) setMenuOpen(false); }}
+          onKeyDown={(e) => { if (e.key === 'Escape') setMenuOpen(false); }}>
         <nav>
           <button className={page === 'home' ? 'tab on' : 'tab'} onClick={() => setPage('home')}>Home</button>
           <button className={page === 'equipment' ? 'tab on' : 'tab'} onClick={() => { setOpenId(undefined); setPage('equipment'); }}>Logbooks</button>
@@ -52,11 +60,12 @@ export function App() {
             <button className={page === 'settings' ? 'tab on' : 'tab'} onClick={() => setPage('settings')}>Logbook settings</button>
           )}
         </nav>
-        <ScanBox onOpen={(id) => { setOpenId(id); setPage('equipment'); }} />
+        <ScanBox onOpen={(id) => { setOpenId(id); setPage('equipment'); setMenuOpen(false); }} />
         <span className="who">
           {me.fullName}
           <button className="link" onClick={logout}>Log out</button>
         </span>
+        </div>
       </header>
       <PendingBanner onOpen={(id) => { setOpenId(id); setPage('equipment'); }} />
       <main className="page">

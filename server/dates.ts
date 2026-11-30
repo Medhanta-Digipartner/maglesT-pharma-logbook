@@ -23,14 +23,12 @@ export function dayText(v: string | Date | null | undefined, { withYear = true, 
   return day(p.y, p.m, p.d, withYear);
 }
 
-/** A moment in plant time with the zone, 24-hour like the rest of the suite (TrueBatch rule, 17 Nov 2026):
- *  "30 Jan 2027, 15:05 IST". withYear 'auto' (the screens): the year only when it is not this plant year ("30 Jan, 15:05
- *  IST"); true (the default: printed copies, published messages, report text) always; false never. */
-export function timeText(v: string | Date | null | undefined, { withYear = true as boolean | 'auto', tz = PLANT_TZ, zone = 'IST', now = new Date() } = {}): string {
+/** A moment in plant time with the zone, 24-hour like the rest of the suite: "30 Jan 2027, 15:05 IST". The suite standard
+ *  (owner, 30 Nov 2026): screens and printed copies alike always carry the full year. */
+export function timeText(v: string | Date | null | undefined, { tz = PLANT_TZ, zone = 'IST' } = {}): string {
   if (v === null || v === undefined || v === '') return '—';
   const d = v instanceof Date ? v : new Date(v);
   if (Number.isNaN(d.getTime())) return String(v);
   const p = parts(d, tz);
-  const year = withYear === 'auto' ? p.y !== parts(now, tz).y : withYear;
-  return `${day(p.y, p.m, p.d, year)}, ${String(p.h).padStart(2, '0')}:${p.min}${zone ? ` ${zone}` : ''}`;
+  return `${day(p.y, p.m, p.d, true)}, ${String(p.h).padStart(2, '0')}:${p.min}${zone ? ` ${zone}` : ''}`;
 }
