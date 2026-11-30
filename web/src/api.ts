@@ -26,7 +26,19 @@ export function refusalLines(err: unknown, words: Record<string, string>): strin
 }
 
 // background: polls that must not keep an idle session alive (server checks this header).
-export async function api<T>(method: 'GET' | 'POST' | 'PATCH' | 'PUT', url: string, body?: object, background = false): Promise<T> {
+// Owner 2026-11-14 (speed): two parts of a screen asking for the same data at the same moment share one request
+// (a background poll only shares with another background poll).
+const inFlight = new Map<string, Promise<unknown>>();
+export function api<T>(method: 'GET' | 'POST' | 'PATCH' | 'PUT', url: string, body?: object, background = false): Promise<T> {
+  if (method !== 'GET') return request<T>(method, url, body, background);
+  const key = `${background ? 'bg' : 'fg'} ${url}`;
+  const running = inFlight.get(key);
+  if (running) return running as Promise<T>;
+  const p = request<T>(method, url, body, background).finally(() => inFlight.delete(key));
+  inFlight.set(key, p);
+  return p;
+}
+async function request<T>(method: 'GET' | 'POST' | 'PATCH' | 'PUT', url: string, body?: object, background = false): Promise<T> {
   const res = await fetch(url, {
     method,
     headers: {
