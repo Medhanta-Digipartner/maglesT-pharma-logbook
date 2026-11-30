@@ -72,7 +72,10 @@ test('LB-06: raise, assign, start, record the work, mark done and close a work o
 
   // On a phone nothing sticks out of the page.
   await page.setViewportSize({ width: 390, height: 800 });
+  // On a phone the links sit behind the Menu button.
+  await page.getByRole('button', { name: 'Menu' }).click();
   await page.getByRole('button', { name: 'Work orders' }).first().click();
+  await expect(page.getByRole('button', { name: 'Menu' })).toHaveAttribute('aria-expanded', 'false');
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.locator('tr', { hasText: 'Quarterly service' }).click();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
