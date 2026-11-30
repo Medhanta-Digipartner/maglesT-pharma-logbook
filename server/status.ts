@@ -174,7 +174,10 @@ async function trueBatchUses(sql: Sql | Tx, sources: TrueBatchUses[]): Promise<P
   })));
   const usesOff = sources.filter((_, i) => read[i] === null).map((s) => s.source);
   const byCode = new Map<string, { open: TrueBatchUse | null; last: TrueBatchUse | null }>();
-  for (const u of read.flatMap((r) => r ?? [])) {
+  const all = read.flatMap((r) => r ?? []);
+  for (const u of all) {
+    // D-88: a hold of a bulk ends at the item's next use (TrueBatch Liquids Packing filling the bulk from the tank).
+    if (!u.endedAt && u.holds && all.some((x) => x !== u && x.code === u.code && x.startedAt > u.startedAt)) continue;
     const s = byCode.get(u.code) ?? { open: null, last: null };
     if (u.endedAt) { if (!s.last || u.endedAt > s.last.endedAt!) s.last = u; }
     else if (!s.open || u.startedAt > s.open.startedAt) s.open = u;
@@ -283,7 +286,10 @@ const DUE_SOON_DAYS = 7;
 export const IN_USE = 'In use: end the current use first.';
 /** D-46: the blocker of a use open in TrueBatch (D-47: or TrueBatch Packing). D-49: since TrueBatch 1.6.0 a use ends when
  * the batch is done with the item there (the last stage using it closes, or the batch is approved or terminated). */
-export const inTrueBatch = (batch: string, step: string, source: UseSource = 'TrueBatch') => source === QLIMS
+export const inTrueBatch = (batch: string, step: string, source: UseSource = 'TrueBatch', holds = false) => holds
+  // D-88: a holding tank holding the bulk for packing.
+  ? `In use by batch ${batch} in ${source}${step ? ` (${step})` : ''}: the bulk waits in it for packing. It ends when packing fills the bulk from it, or the bulk's hold runs out.`
+  : source === QLIMS
   // D-76: a lab instrument use open in LIMS, for an analysis.
   ? `In use by analysis ${batch} in ${source}${step ? ` (${step})` : ''}: it ends when the analysis is done with it in ${source} (every step naming it is signed done, or the analysis is stopped or reviewed).`
   : `In use by batch ${batch} in ${source}${step ? ` (${step})` : ''}: it ends when the batch is done with it in ${source} (its last stage using it closes, or the batch is approved or terminated).`;
@@ -655,7 +661,7 @@ export function deriveStatus(f: Facts): EquipmentStatus {
   // Owner 2026-11-12: one activity at a time; a change over in progress occupies the item like a use.
   if (f.open_change_over_since) blockers.push(`Change over in progress since ${plantTime(f.open_change_over_since)}: end it first.`);
   // LB-08: the item in use shows what is in it.
-  if (inUse) blockers.push(inUse.source === 'Logbook' ? IN_USE : inTrueBatch(inUse.batch!, inUse.stage, inUse.source));
+  if (inUse) blockers.push(inUse.source === 'Logbook' ? IN_USE : inTrueBatch(inUse.batch!, inUse.stage, inUse.source, !!tbOpen?.holds));
   // Cycles are stopped by everything except the cleaning status (review S6-1: including use).
   // D-50: nor by an expired sterile status (the cycle or test is how it is renewed).
   const cycleBlockers = blockers.filter((b) => !/^(Dirty|Clean-hold|Cleaning overdue|Steriliser test|Decontamination \(VHP\)|SIP|Glove test)/.test(b));

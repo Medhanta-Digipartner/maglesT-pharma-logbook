@@ -507,3 +507,34 @@ describe('TrueBatch uses in the item\'s history card (D-72, suite S30)', () => {
     }
   });
 });
+
+describe('a holding tank holding the bulk for packing (D-88)', () => {
+  it('LB-08: in use (holding the bulk) after its batch is released; in use by packing while it fills the bulk; dirty once packing is done with it', async () => {
+    const x = SCHEMA.truebatch_liquids;
+    const xp = SCHEMA.truebatch_liquids_packing;
+    await t.owner.unsafe(`alter table ${x}.equipment_use_v1 add column if not exists holds_bulk boolean;
+      insert into ${x}.batch_fact_v1 (batch_number, product_code, status, issued_at, completed_at, released) values
+        ('${x.toUpperCase()}-R', 'FG-NEW', 'RELEASED', now() - interval '2 days', now() - interval '1 day', true)`);
+    const a = await item();
+    await verify((await cleaning(a.id)).json().id);
+    const batch = `${x.toUpperCase()}-R`;
+    const step = 'Holding the bulk for packing (hold 72 h from 29 Nov 2026, 10:00 IST)';
+    await t.owner.unsafe(`insert into ${x}.equipment_use_v1 (batch_number, equipment_code, equipment_type, room_code, step, started_at, ended_at, data_as_of, step_name, holds_bulk)
+      values ($1, $2, 'Holding tank', 'GRAN-TB', 'manufacture/transfer', now() - interval '1 day', null, now(), $3, true)`, [batch, a.code, step]);
+    // The batch is released (no longer in production), yet the tank holds its bulk: in use, never dirty.
+    const s = await status(a.id);
+    expect(s).toMatchObject({ state: 'in_use', inUse: { batch, source: 'TrueBatch Oral Liquids', stage: step } });
+    expect(s.blockers).toEqual([`In use by batch ${batch} in TrueBatch Oral Liquids (${step}): the bulk waits in it for packing. It ends when packing fills the bulk from it, or the bulk's hold runs out.`]);
+    // Packing fills the bulk from the tank: in use by the packing batch.
+    await tbUse(`${xp.toUpperCase()}-P9`, a.code, { schema: xp, startedMinutesAgo: 0 });
+    expect(await status(a.id)).toMatchObject({ state: 'in_use', inUse: { batch: `${xp.toUpperCase()}-P9`, source: 'TrueBatch Oral Liquids Packing' } });
+    // Filling done (the tank is empty): dirty, the hold is over.
+    await t.owner.unsafe(`update ${xp}.equipment_use_v1 set ended_at = now() where equipment_code = $1`, [a.code]);
+    expect(await status(a.id)).toMatchObject({ state: 'dirty', inUse: null, lastTrueBatchUse: { batch: `${xp.toUpperCase()}-P9`, source: 'TrueBatch Oral Liquids Packing' } });
+    // Without holds_bulk an open use of a released batch still does not hold an item (D-46).
+    const b = await item();
+    await verify((await cleaning(b.id)).json().id);
+    await tbUse(batch, b.code, { schema: x });
+    expect((await status(b.id)).state).not.toBe('in_use');
+  });
+});

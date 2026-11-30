@@ -102,7 +102,9 @@ export const QLIMS = 'Medhanta QLIMS';
 /** D-76: what a use is for: a batch in a TrueBatch product, an analysis in LIMS (the analysis number is its batch_number). */
 export const useOf = (source: UseSource) => (source === QLIMS ? 'analysis' : 'batch');
 // D-67: productCode, the batch's product (from the batch view; null without one, e.g. packing).
-export interface TrueBatchUse { code: string; batchNumber: string; step: string; startedAt: Date; endedAt: Date | null; source: UseSource; productCode?: string | null }
+// D-88: holds, a holding tank holding its batch's bulk for packing (equipment_use_v1.holds_bulk).
+export interface TrueBatchUse { code: string; batchNumber: string; step: string; startedAt: Date; endedAt: Date | null; source: UseSource; productCode?: string | null;
+  holds?: boolean }
 export interface TrueBatchUses {
   /** The product that records the uses (for messages). */
   source: UseSource;
@@ -121,13 +123,15 @@ export function sqlTrueBatchUses(q: Sql, schema = 'report', source: UseSource = 
   const stepOf = q`coalesce(nullif(to_jsonb(u)->>'step_name', ''), u.step)`;
   const roomOf = q`upper(nullif(to_jsonb(u)->>'room_code', ''))`;
   // Every use as (code, batch_number, step, started_at, ended_at): the item's own rows, then (D-87) the rooms they name.
-  const own = q`select upper(u.equipment_code) as code, u.batch_number, ${stepOf} as step, coalesce(u.started_at, u.data_as_of) as started_at, u.ended_at
+  // D-88: a use that holds the batch's bulk (TrueBatch Liquids' holding tank, `holds_bulk`, read through the row as JSON).
+  const own = q`select upper(u.equipment_code) as code, u.batch_number, ${stepOf} as step, coalesce(u.started_at, u.data_as_of) as started_at, u.ended_at,
+      coalesce(to_jsonb(u)->>'holds_bulk' = 'true', false) as holds
     from ${v(view)} u`;
   const uses = !roomsOfUses ? q`(${own})` : q`(
     ${own}
     union all
     select r.code, r.batch_number, (array_agg(r.step order by r.started_at desc nulls last))[1], min(r.started_at),
-      case when bool_or(r.ended_at is null) then null else max(r.ended_at) end
+      case when bool_or(r.ended_at is null) then null else max(r.ended_at) end, false
     from (select ${roomOf} as code, u.batch_number, ${stepOf} as step, coalesce(u.started_at, u.data_as_of) as started_at, u.ended_at
           from ${v(view)} u where ${roomOf} is distinct from upper(u.equipment_code)) r
     where r.code is not null
@@ -140,14 +144,15 @@ export function sqlTrueBatchUses(q: Sql, schema = 'report', source: UseSource = 
         ? q`exists (select 1 from ${v(batchView)} b where b.batch_number = u.batch_number and ${q.unsafe(IN_PRODUCTION)})` : q`true`;
       try {
         const product = batchView ? q`(select b.product_code from ${v(batchView)} b where b.batch_number = u.batch_number limit 1)` : q`null::text`;
-        return (await q<{ code: string; batch_number: string; step: string; started_at: Date; ended_at: Date | null; product_code: string | null }[]>`
-          select distinct on (u.code, u.ended_at is null) u.code, u.batch_number, u.step, u.started_at, u.ended_at, ${product} as product_code
+        // D-88: an open use that holds the bulk counts after its batch is done (the bulk waits in it for packing).
+        return (await q<{ code: string; batch_number: string; step: string; started_at: Date; ended_at: Date | null; product_code: string | null; holds: boolean }[]>`
+          select distinct on (u.code, u.ended_at is null) u.code, u.batch_number, u.step, u.started_at, u.ended_at, ${product} as product_code, u.holds
           from ${uses} u
           where u.code = any(${codes.map((c) => c.toUpperCase())})
-            and (u.ended_at is not null or ${inProduction})
+            and (u.ended_at is not null or u.holds or ${inProduction})
           order by u.code, u.ended_at is null, coalesce(u.ended_at, u.started_at) desc nulls last`)
           .map((r) => ({ code: r.code, batchNumber: r.batch_number, step: r.step ?? '', startedAt: r.started_at, endedAt: r.ended_at, source,
-            productCode: r.product_code }));
+            productCode: r.product_code, ...(r.holds ? { holds: true } : {}) }));
       } catch (e) { if (isCut(e)) throw new UsesOff(source); throw e; }
     },
     inPeriod: async (code, from, to) => {
