@@ -323,6 +323,28 @@ describe('uses recorded in TrueBatch Packing count too, merged with TrueBatch\'s
   });
 });
 
+describe('a packing line\'s room counts as used by the packing batch (D-87)', () => {
+  it('LB-08: two lines in one room: the room is in use while one is open, dirty after the last one ends, one history row per batch; a bulk machine never occupies its room', async () => {
+    const room = await item({ kind: 'area' });
+    const line1 = await item();
+    const line2 = await item();
+    await tbUse('PK260010', line1.code, { schema: TBP, room: room.code, startedMinutesAgo: 90, endedMinutesAgo: 30 });
+    await tbUse('PK260010', line2.code, { schema: TBP, room: room.code, startedMinutesAgo: 60, endedMinutesAgo: null });
+    expect(await status(room.id)).toMatchObject({ state: 'in_use', inUse: { batch: 'PK260010', source: 'TrueBatch Packing' } });
+    await t.owner.unsafe(`update ${TBP}.equipment_use_v1 set ended_at = now() - interval '5 minutes' where equipment_code = $1`, [line2.code]);
+    const s = await status(room.id);
+    expect(s.inUse).toBeNull();
+    expect(s.lastTrueBatchUse).toMatchObject({ batch: 'PK260010', source: 'TrueBatch Packing' });
+    const day = (offset = 0) => new Date(Date.now() + offset * 86_400_000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const h = (await call(t.app, c.qa!, 'GET', `/api/equipment/${room.id}/history?fromDay=${day(-1)}&toDay=${day()}`)).json();
+    expect(h.events.filter((e: { use?: { batch: string } }) => e.use?.batch === 'PK260010')).toHaveLength(1);
+    // D-46 kept for a bulk product: its machine's room column does not occupy the room.
+    const bulkRoom = await item({ kind: 'area' });
+    await tbUse('TB260001', line1.code, { room: bulkRoom.code });
+    expect((await status(bulkRoom.id)).inUse).toBeNull();
+  });
+});
+
 describe('uses recorded in TrueBatch Injectables count too, merged with the others (D-52)', () => {
   it('LB-08: an autoclave is in use while its Injectables step is open; the messages name TrueBatch Injectables; published with the batch', async () => {
     const a = await item();

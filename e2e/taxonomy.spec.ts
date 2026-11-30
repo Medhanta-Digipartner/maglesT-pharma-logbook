@@ -48,9 +48,9 @@ test.describe('Logbooks: cascading classification filter', () => {
     await expect(tiles(page).filter({ hasText: codes.rmg! })).toHaveCount(1);
     await expect(tiles(page).filter({ hasText: codes.rc! })).toHaveCount(1);
     await expect(tiles(page).filter({ hasText: codes.press! })).toHaveCount(0);
-    // The selection survives a reload (URL hash).
+    // The selection survives a reload (URL hash) and the reload opens Logbooks itself, not Home.
     await page.reload();
-    await page.getByRole('button', { name: 'Logbooks' }).click();
+    await expect(page.getByRole('button', { name: 'Logbooks' })).toHaveClass(/\bon\b/);
     await expect(tiles(page).filter({ hasText: codes.rmg! })).toHaveCount(1);
     await expect(tiles(page).filter({ hasText: codes.press! })).toHaveCount(0);
     await expect(page.getByRole('navigation', { name: 'Current selection' })).toContainText('Granulation');

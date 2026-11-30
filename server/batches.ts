@@ -91,6 +91,10 @@ export function sqlBatches(q: Sql, schema = 'report', source: BatchSource = 'Tru
  * D-48: the step is shown by its readable name (`step_name`, "Stage › Step", a column both products append to the view)
  * when there is one, else by its key (`step`, "stage/step"). Read through the row as JSON, so a view without the column
  * (a product not yet updated) still answers.
+ * D-87: a packing product's use also names the room it was in (`room_code`, the line's room; packing records no row of
+ * its own for a room). That room counts as used by the batch too, once per batch (from the first of those uses to the
+ * last one ended; open while one is open), unless the batch records the room as its own row. A bulk product keeps D-46:
+ * its rooms are used by their own rows only (a machine's room column is where master data has the machine).
  */
 export type UseSource = TrueBatchName | typeof QLIMS;
 /** D-76: Medhanta LIMS (platform provider `lims`): its lab instrument uses (instrument_use_v1) count as TrueBatch's do. */
@@ -112,8 +116,23 @@ export class UsesOff extends ConnectionOff {
   constructor(readonly source: UseSource) { super(); this.message = `Connection to ${source} (${source === QLIMS ? 'instrument' : 'machine and room'} uses) is off. Ask your administrator.`; }
 }
 export function sqlTrueBatchUses(q: Sql, schema = 'report', source: UseSource = 'TrueBatch', batchView: string | null = 'batch_fact_v1',
-  view = 'equipment_use_v1'): TrueBatchUses {
+  view = 'equipment_use_v1', roomsOfUses = false): TrueBatchUses {
   const v = (name: string) => q(`${schema}.${name}`);
+  const stepOf = q`coalesce(nullif(to_jsonb(u)->>'step_name', ''), u.step)`;
+  const roomOf = q`upper(nullif(to_jsonb(u)->>'room_code', ''))`;
+  // Every use as (code, batch_number, step, started_at, ended_at): the item's own rows, then (D-87) the rooms they name.
+  const own = q`select upper(u.equipment_code) as code, u.batch_number, ${stepOf} as step, coalesce(u.started_at, u.data_as_of) as started_at, u.ended_at
+    from ${v(view)} u`;
+  const uses = !roomsOfUses ? q`(${own})` : q`(
+    ${own}
+    union all
+    select r.code, r.batch_number, (array_agg(r.step order by r.started_at desc nulls last))[1], min(r.started_at),
+      case when bool_or(r.ended_at is null) then null else max(r.ended_at) end
+    from (select ${roomOf} as code, u.batch_number, ${stepOf} as step, coalesce(u.started_at, u.data_as_of) as started_at, u.ended_at
+          from ${v(view)} u where ${roomOf} is distinct from upper(u.equipment_code)) r
+    where r.code is not null
+      and not exists (select 1 from ${v(view)} o where o.batch_number = r.batch_number and upper(o.equipment_code) = r.code)
+    group by r.code, r.batch_number)`;
   return {
     source,
     latest: async (codes) => {
@@ -122,13 +141,11 @@ export function sqlTrueBatchUses(q: Sql, schema = 'report', source: UseSource = 
       try {
         const product = batchView ? q`(select b.product_code from ${v(batchView)} b where b.batch_number = u.batch_number limit 1)` : q`null::text`;
         return (await q<{ code: string; batch_number: string; step: string; started_at: Date; ended_at: Date | null; product_code: string | null }[]>`
-          select distinct on (upper(u.equipment_code), u.ended_at is null) upper(u.equipment_code) as code, u.batch_number,
-            coalesce(nullif(to_jsonb(u)->>'step_name', ''), u.step) as step,
-            coalesce(u.started_at, u.data_as_of) as started_at, u.ended_at, ${product} as product_code
-          from ${v(view)} u
-          where upper(u.equipment_code) = any(${codes.map((c) => c.toUpperCase())})
+          select distinct on (u.code, u.ended_at is null) u.code, u.batch_number, u.step, u.started_at, u.ended_at, ${product} as product_code
+          from ${uses} u
+          where u.code = any(${codes.map((c) => c.toUpperCase())})
             and (u.ended_at is not null or ${inProduction})
-          order by upper(u.equipment_code), u.ended_at is null, coalesce(u.ended_at, u.started_at) desc nulls last`)
+          order by u.code, u.ended_at is null, coalesce(u.ended_at, u.started_at) desc nulls last`)
           .map((r) => ({ code: r.code, batchNumber: r.batch_number, step: r.step ?? '', startedAt: r.started_at, endedAt: r.ended_at, source,
             productCode: r.product_code }));
       } catch (e) { if (isCut(e)) throw new UsesOff(source); throw e; }
@@ -137,11 +154,10 @@ export function sqlTrueBatchUses(q: Sql, schema = 'report', source: UseSource = 
       try {
         const product = batchView ? q`(select b.product_code from ${v(batchView)} b where b.batch_number = u.batch_number limit 1)` : q`null::text`;
         return (await q<{ code: string; batch_number: string; step: string | null; started_at: Date; ended_at: Date | null; product_code: string | null }[]>`
-          select upper(u.equipment_code) as code, u.batch_number, coalesce(nullif(to_jsonb(u)->>'step_name', ''), u.step) as step,
-            coalesce(u.started_at, u.data_as_of) as started_at, u.ended_at, ${product} as product_code
-          from ${v(view)} u
-          where upper(u.equipment_code) = ${code.toUpperCase()}
-            and coalesce(u.started_at, u.data_as_of) < ${to} and (u.ended_at is null or u.ended_at >= ${from})
+          select u.code, u.batch_number, u.step, u.started_at, u.ended_at, ${product} as product_code
+          from ${uses} u
+          where u.code = ${code.toUpperCase()}
+            and u.started_at < ${to} and (u.ended_at is null or u.ended_at >= ${from})
           order by 4, u.batch_number limit 5000`)
           .map((r) => ({ code: r.code, batchNumber: r.batch_number, step: r.step ?? '', startedAt: r.started_at, endedAt: r.ended_at, source,
             productCode: r.product_code }));
@@ -222,6 +238,7 @@ export function trueBatchReaders(links: TrueBatchLink[]): { batches: BatchRecord
     .map((l) => sqlBatches(l.q, l.schema ?? 'report', l.provider.name, packing ? 'packing_batch_v1' : 'batch_fact_v1'));
   return {
     batches: mergeBatches([...batchesOf(false), ...batchesOf(true)]),
-    uses: ordered.map((l) => sqlTrueBatchUses(l.q, l.schema ?? 'report', l.provider.name, l.provider.packing ? null : 'batch_fact_v1')),
+    uses: ordered.map((l) => sqlTrueBatchUses(l.q, l.schema ?? 'report', l.provider.name, l.provider.packing ? null : 'batch_fact_v1',
+      'equipment_use_v1', l.provider.packing)),
   };
 }

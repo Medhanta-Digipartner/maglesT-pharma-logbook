@@ -12,7 +12,8 @@ type Page = 'home' | 'masterdata' | 'settings' | 'equipment' | 'breakdowns' | 'w
 
 export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
-  const [page, setPage] = useState<Page>('home');
+  // A reload keeps the page: the Logbooks filter lives in the URL hash (#logbooks=…), so that hash opens Logbooks.
+  const [page, setPage] = useState<Page>(() => (/(?:^#|&)logbooks=/.test(window.location.hash) ? 'equipment' : 'home'));
   const [openId, setOpenId] = useState<number | undefined>(undefined);
   // Phone width: the links fold behind one Menu button (desktop shows them as before).
   const [menuOpen, setMenuOpen] = useState(false);
@@ -29,6 +30,13 @@ export function App() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // Leaving Logbooks drops its filter hash, so a reload on another page stays there.
+  useEffect(() => {
+    if (page !== 'equipment' && window.location.hash) {
+      try { window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`); } catch { /* ignore */ }
+    }
+  }, [page]);
 
   if (me === undefined) return <main className="page">Loading…</main>;
   if (me === null) return <Login />;
