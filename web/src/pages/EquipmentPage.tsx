@@ -11,6 +11,7 @@ import { Fields } from '../fields.js';
 import { Reservations, reservationLine } from '../components/Reservations.js';
 import { RaiseDialog, WorkOrderPage, WorkOrdersTab, type WorkOrder } from './WorkOrders.js';
 import { inSelection, LogbookFilter, rememberSelection, rememberedSelection } from '../components/LogbookFilter.js';
+import { QrLabelDialog } from '../components/QrLabel.js';
 import type { Selection } from '../../../shared/taxonomy.js';
 
 const CORE_TYPES = ['equipment_use', 'equipment_cleaning', 'change_over', 'maintenance', 'calibration', 'requalification', 'area_cleaning', 'general_log',
@@ -60,6 +61,8 @@ export function EquipmentPage({ me, openId }: { me: Me; openId?: number }) {
   useEffect(() => rememberSelection(selection), [selection]);
   const [selected, setSelected] = useState<number | undefined>(openId);
   const [statuses, setStatuses] = useState<EquipmentStatus[] | null>(null);
+  // D-91: the items whose QR labels are being printed (the filtered list), or null when the dialog is closed.
+  const [labels, setLabels] = useState<Equipment[] | null>(null);
   useEffect(() => {
     void api<Equipment[]>('GET', '/api/equipment').then(setItems);
     void api<EquipmentStatus[]>('GET', '/api/equipment/status').then(setStatuses);
@@ -81,7 +84,11 @@ export function EquipmentPage({ me, openId }: { me: Me; openId?: number }) {
       <h1>Equipment and areas</h1>
       <LogbookFilter items={active} value={selection} onChange={setSelection} />
       <input className="search" placeholder="Search by ID, name or location" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Search by ID, name or location" />
-      <p className="muted">{shown.length} of {active.length} logbooks{chosen.length !== active.length ? ` (${chosen.length} in the selection)` : ''}</p>
+      <div className="row between">
+        <p className="muted">{shown.length} of {active.length} logbooks{chosen.length !== active.length ? ` (${chosen.length} in the selection)` : ''}</p>
+        {shown.length > 0 && <button className="button" onClick={() => setLabels(shown)}>Print QR labels ({shown.length})</button>}
+      </div>
+      {labels && <QrLabelDialog items={labels.map((i) => ({ code: i.code, name: i.name, qrUrl: i.qrUrl }))} onClose={() => setLabels(null)} />}
       {statuses === null && <p className="muted">Loading status…</p>}
       <div className="tiles">
         {shown.slice(0, limit).map((i) => (
@@ -114,6 +121,8 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
   const [voice, setVoice] = useState<VoiceConfig | undefined>(undefined);
   const [listening, setListening] = useState<number | null>(null);
   const [advising, setAdvising] = useState<number | null>(null);
+  // D-91: show this item's QR label for printing.
+  const [showLabel, setShowLabel] = useState(false);
   useEffect(() => {
     void api<VoiceConfig>('GET', '/api/voice-notes/config').then(setVoice).catch(() => setVoice(undefined));
   }, []);
@@ -179,7 +188,11 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
   return (
     <>
       <button className="link dark" onClick={onBack}>← All equipment</button>
-      <h1>{equipment.code} · {equipment.name}</h1>
+      <div className="row between">
+        <h1>{equipment.code} · {equipment.name}</h1>
+        <button className="button" onClick={() => setShowLabel(true)}>Print QR label</button>
+      </div>
+      {showLabel && <QrLabelDialog items={[{ code: equipment.code, name: equipment.name, qrUrl: equipment.qrUrl }]} onClose={() => setShowLabel(false)} />}
       <p className="muted">
         {equipment.location} {equipment.sterile && '· Sterile'} {equipment.classified && '· Classified room'} · Cleaning: {cleaningText(equipment)}
         {equipment.pmFrequencyDays ? ` · PM every ${equipment.pmFrequencyDays} days` : ''}{equipment.calibrationFrequencyDays ? ` · calibration every ${equipment.calibrationFrequencyDays} days` : ''}

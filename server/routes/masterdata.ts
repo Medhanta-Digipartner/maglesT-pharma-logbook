@@ -50,17 +50,30 @@ export function masterDataRoutes(app: FastifyInstance, sql: Sql) {
   // its room's facility, so the rooms (area, name) are passed along.
   type Rooms = Map<string, { area: string | null; name: string }>;
   const roomsOf = (all: MasterItem[]): Rooms => new Map(all.filter((m) => m.kind === 'area').map((m) => [m.code, { area: m.area ?? null, name: m.name }]));
+  // D-91: an item's QR link opens its logbook after sign-in. Built from the configured public base URL (never a
+  // hard-coded address), so the printed QR lands on this same Logbook.
+  const qrUrlOf = (token: string) => `${app.publicBaseUrl}/e/${token}`;
   const view = (i: LogbookItem, rooms: Rooms = new Map()) => {
     const room = i.room ? rooms.get(i.room) : undefined;
     return { id: i.id, itemId: i.itemId, code: i.code, name: i.name, kind: i.kind, location: i.room ?? '',
       make: i.make, model: i.model, serial: i.serial, version: i.version, active: i.active, sterile: i.sterile, classified: i.classified,
+      qrUrl: qrUrlOf(i.qrToken),
       ...i.care, needsCalibration: needsCalibrationOf(i),
       ...classify({ kind: i.kind, type: i.type, name: i.name, grade: i.grade, equipmentClass: i.equipmentClass ?? null, roomArea: room?.area ?? null, roomName: room?.name ?? null }) };
   };
   app.get('/api/equipment', anyUser, async () => {
     const all = await app.master.items();
     const rooms = roomsOf(all);
-    return (await logbookItems(sql, app.master, all)).map((i) => view(i, rooms));
+    const items = await logbookItems(sql, app.master, all);
+    // Keep the stored qr_url convenience column current with the configured base URL (as careByLocalId keeps
+    // needs_calibration): one update for the rows missing it or out of date, nothing when they all match.
+    const urls = items.map((i) => ({ id: i.id, url: qrUrlOf(i.qrToken) }));
+    if (urls.length) {
+      await sql`update equipment e set qr_url = f.url
+        from jsonb_to_recordset(${sql.json(urls as never)}) as f(id bigint, url text)
+        where e.id = f.id and e.qr_url is distinct from f.url`;
+    }
+    return items.map((i) => view(i, rooms));
   });
   // D-84: the active rooms of master data, for a move to another room (picked, never typed).
   app.get('/api/rooms', anyUser, async () => (await app.master.items()).filter((i) => i.kind === 'area' && i.active)

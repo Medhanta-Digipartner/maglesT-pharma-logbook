@@ -31,6 +31,10 @@ const schema = z.object({
   OIDC_CLIENT_ID: z.string().default('logbook'),
   OIDC_CLIENT_SECRET: z.string().min(1),
   OIDC_REDIRECT_URI: z.string().url(),
+  // D-91: the Logbook's own public base URL, used to build each item's QR link (<base>/e/<token>). Set by the
+  // platform's apply (the product's URL); when unset it falls back to the origin of OIDC_REDIRECT_URI, which is this
+  // same app. Never a hard-coded address.
+  PUBLIC_BASE_URL: linkUrl,
   // Set to false only for plain-HTTP development; production runs behind TLS.
   COOKIE_SECURE: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
   PORT: z.coerce.number().int().positive().default(3000),
@@ -58,4 +62,10 @@ export type Config = z.infer<typeof schema>;
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   // On the Medhanta platform (D-29) apply names the product's own database LOGBOOK_DATABASE_URL.
   return schema.parse({ ...env, DATABASE_URL: env.DATABASE_URL ?? env.LOGBOOK_DATABASE_URL });
+}
+
+// D-91: the public base URL for QR links (no trailing slash). The configured value, else the origin of the sign-in
+// redirect URI (this same app). Read from config only, never a hard-coded address.
+export function publicBaseUrl(config: Config): string {
+  return (config.PUBLIC_BASE_URL ?? new URL(config.OIDC_REDIRECT_URI).origin).replace(/\/+$/, '');
 }

@@ -8,6 +8,7 @@ import path from 'node:path';
 import type { Sql, Tx } from './db.js';
 import { BACKGROUND_HEADER, SESSION_COOKIE, loadSession } from './auth.js';
 import { authRoutes } from './routes/auth.js';
+import { qrRoutes } from './routes/qr.js';
 import { masterDataRoutes } from './routes/masterdata.js';
 import { settingsRoutes } from './routes/settings.js';
 import { entryRoutes } from './routes/entries.js';
@@ -76,6 +77,9 @@ export interface AppOptions {
   speech?: SpeechProvider | null;
   // Language model for breakdown suggestions (D-27); null when no API key is configured.
   advisor?: AdviceProvider | null;
+  // D-91: the Logbook's own public base URL, for the QR links printed on item labels (<base>/e/<token>). Empty in
+  // tests: the link is then the same-origin path /e/<token>.
+  publicBaseUrl?: string;
 }
 
 /** A browser page address (the single-page app answers it). Dotfiles (/.env, /.git/config) and file-like paths (*.map, *.js) are not pages: they get a plain 404. */
@@ -84,9 +88,10 @@ const isPagePath = (url: string): boolean => {
   return !/\/\./.test(p) && !/\.[a-z0-9]*[a-z][a-z0-9]*$/i.test(p);
 };
 
-export async function buildApp({ sql, signOn, master, qualification = null, deviations = null, batches = null, trueBatchUses = [], cycles = null, training = null, sops = null, proofKey = randomBytes(32), logger = false, webRoot, cookieSecure = true, speech = null, advisor = null }: AppOptions): Promise<FastifyInstance> {
+export async function buildApp({ sql, signOn, master, qualification = null, deviations = null, batches = null, trueBatchUses = [], cycles = null, training = null, sops = null, proofKey = randomBytes(32), logger = false, webRoot, cookieSecure = true, speech = null, advisor = null, publicBaseUrl = '' }: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger, trustProxy: true });
   app.decorate('cookieSecure', cookieSecure);
+  app.decorate('publicBaseUrl', publicBaseUrl.replace(/\/+$/, ''));
   app.decorate('proofKey', proofKey);
   app.decorate('master', master);
   app.decorate('qualification', qualification);
@@ -134,6 +139,7 @@ export async function buildApp({ sql, signOn, master, qualification = null, devi
   });
 
   authRoutes(app, sql, signOn);
+  qrRoutes(app, sql, signOn);
   masterDataRoutes(app, sql);
   settingsRoutes(app, sql);
   entryRoutes(app, sql);
@@ -165,6 +171,8 @@ export async function buildApp({ sql, signOn, master, qualification = null, devi
 declare module 'fastify' {
   interface FastifyInstance {
     cookieSecure: boolean;
+    // D-91: the public base URL for QR links (no trailing slash); empty means same-origin paths.
+    publicBaseUrl: string;
     proofKey: Buffer;
     master: Master;
     qualification: Qualification | null;

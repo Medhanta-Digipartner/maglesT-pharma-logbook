@@ -117,6 +117,8 @@ export interface LogbookItem extends MasterItem {
   // (masterRoom). movedAt: when that move was made (null: never moved in the Logbook).
   masterRoom: string | null;
   movedAt: Date | null;
+  // D-91: the item's opaque QR token (its logbook opens at <base>/e/<token>).
+  qrToken: string;
 }
 
 /**
@@ -127,8 +129,8 @@ export interface LogbookItem extends MasterItem {
  */
 export async function logbookItems(sql: Sql | Tx, master: Master, fetched?: MasterItem[]): Promise<LogbookItem[]> {
   const items = fetched ?? await master.items();
-  const local = new Map((await sql<{ id: number; item_id: string; sterile: boolean; classified: boolean; created_at: Date }[]>`
-    select id::int, item_id::text, sterile, classified, created_at from equipment where item_id is not null`)
+  const local = new Map((await sql<{ id: number; item_id: string; sterile: boolean; classified: boolean; created_at: Date; qr_token: string }[]>`
+    select id::int, item_id::text, sterile, classified, created_at, qr_token from equipment where item_id is not null`)
     .map((r) => [r.item_id, r]));
   // D-84: the last move of each item recorded in the Logbook (latest versions only: a corrected move counts as corrected).
   const moves = new Map((await sql<{ id: number; to_room: string; at: Date }[]>`
@@ -141,7 +143,7 @@ export async function logbookItems(sql: Sql | Tx, master: Master, fetched?: Mast
     if (!l) return [];
     const mv = m.kind === 'area' ? undefined : moves.get(l.id);
     return [{ ...m, id: l.id, sterile: l.sterile, classified: l.classified, addedAt: l.created_at,
-      room: mv ? mv.to_room : m.room, masterRoom: m.room, movedAt: mv?.at ?? null }];
+      room: mv ? mv.to_room : m.room, masterRoom: m.room, movedAt: mv?.at ?? null, qrToken: l.qr_token }];
   }).sort((a, b) => a.code.localeCompare(b.code));
 }
 

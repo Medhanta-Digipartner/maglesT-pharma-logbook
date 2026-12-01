@@ -1,5 +1,5 @@
 import { buildApp } from './app.js';
-import { loadConfig } from './config.js';
+import { loadConfig, publicBaseUrl } from './config.js';
 import { connect } from './db.js';
 import { scheduleIntegrityCheck } from './integrity.js';
 import { geminiTranslator, sarvamProvider } from './voice.js';
@@ -55,7 +55,7 @@ const cycles = tiLink ? sqlCycles(tiLink.q, 'report', tiLink.provider.name) : nu
 const trueBatchUses = lims ? [...tbUses, sqlLabUses(lims)] : tbUses;
 const master = sqlMaster(md);
 const qualification = qual ? sqlQualification(qual) : null;
-const app = await buildApp({ sql, signOn, proofKey, master, qualification, deviations: dv ? sqlDeviations(dv) : null, batches, trueBatchUses, cycles, training: rec ? sqlTraining(rec) : null, sops: qms ? sqlSops(qms) : null, logger: true, cookieSecure: config.COOKIE_SECURE, speech, advisor });
+const app = await buildApp({ sql, signOn, proofKey, master, qualification, deviations: dv ? sqlDeviations(dv) : null, batches, trueBatchUses, cycles, training: rec ? sqlTraining(rec) : null, sops: qms ? sqlSops(qms) : null, logger: true, cookieSecure: config.COOKIE_SECURE, speech, advisor, publicBaseUrl: publicBaseUrl(config) });
 
 await app.listen({ port: config.PORT, host: config.HOST });
 const stopIntegrity = scheduleIntegrityCheck(sql, (msg) => app.log.info(msg));

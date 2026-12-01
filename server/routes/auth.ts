@@ -13,6 +13,9 @@ import { MEANINGS, makeProof } from '../signatures.js';
 // A started sign-on lives in a short cookie on this browser only (state + PKCE verifier): /cb accepts only the
 // state this browser started (no login CSRF), and nothing is kept on the server.
 const PENDING_COOKIE = 'signon';
+// D-91: where to send the browser after a QR-scan sign-in; only a same-origin item link /e/<token> is allowed.
+const NEXT_COOKIE = 'signon_next';
+const SAFE_NEXT = /^\/e\/[A-Za-z0-9_-]{16,128}$/;
 // MED-01: the pending sign-on is HMAC-signed with the proof key, so its start time cannot be forged, and a password
 // entered more than 2 minutes ago does not make a signature.
 const SIGN_MAX_AGE_MS = 120_000;
@@ -40,11 +43,16 @@ const signPage = (msg: { signProof: string } | { signError: string }) => `<!doct
 
 export function authRoutes(app: FastifyInstance, sql: Sql, signOn: SignOn) {
   app.get('/login', async (req, reply) => {
-    const q = z.object({ login_hint: z.string().max(40).optional() }).parse(req.query);
+    const q = z.object({ login_hint: z.string().max(40).optional(), next: z.string().max(200).optional() }).parse(req.query);
     const state = newVerifier();
     const verifier = newVerifier();
     // Lax: the cookie must come back on core's top-level redirect to /cb.
     void reply.setCookie(PENDING_COOKIE, sealPending(app.proofKey, `${state}.${verifier}`), { path: '/cb', httpOnly: true, sameSite: 'lax', secure: app.cookieSecure, maxAge: PENDING_SECONDS });
+    // D-91: a QR scan of a signed-out person comes here with ?next=/e/<token>; /cb sends the browser back there after
+    // sign-in. Only an /e/<token> link is honoured (a same-origin item link, so this is never an open redirect).
+    if (q.next && SAFE_NEXT.test(q.next)) {
+      void reply.setCookie(NEXT_COOKIE, q.next, { path: '/cb', httpOnly: true, sameSite: 'lax', secure: app.cookieSecure, maxAge: PENDING_SECONDS });
+    }
     return reply.redirect(signOn.authUrl({ state, challenge: challengeOf(verifier), loginHint: q.login_hint }));
   });
 
@@ -124,7 +132,10 @@ export function authRoutes(app: FastifyInstance, sql: Sql, signOn: SignOn) {
         : page('Login cannot be used', 'This login cannot be used in Medhanta LEAD. Ask your administrator.'));
     }
     void reply.setCookie(SESSION_COOKIE, outcome.sessionId, { path: '/', httpOnly: true, sameSite: 'strict', secure: app.cookieSecure });
-    return reply.redirect('/');
+    // D-91: back to the scanned item link if one was started (and only such a link); otherwise the home page.
+    const next = req.cookies[NEXT_COOKIE];
+    if (next) void reply.clearCookie(NEXT_COOKIE, { path: '/cb' });
+    return reply.redirect(next && SAFE_NEXT.test(next) ? next : '/');
   });
 
   // Ends the Logbook session and returns where the browser goes to end the core session too.

@@ -105,6 +105,8 @@ export interface Equipment extends Care {
   paths: string[][];
   facilities: string[];
   grade: string | null;
+  // D-91: the item's QR link (<base>/e/<token>); scanned, it opens this same logbook page after sign-in.
+  qrUrl: string;
 }
 
 // Platform D-24: maintenance, cleaning and requalification parameters, master data's (read only here).

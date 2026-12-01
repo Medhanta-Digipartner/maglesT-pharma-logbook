@@ -12,11 +12,21 @@ type Page = 'home' | 'masterdata' | 'settings' | 'equipment' | 'breakdowns' | 'w
 
 export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
+  // D-91: a QR scan lands on /#open=<id> (the server sent the browser here after sign-in); open that item's logbook.
+  const scanned = (() => { const m = /(?:^#|&)open=(\d+)/.exec(window.location.hash); return m ? Number(m[1]) : undefined; })();
   // A reload keeps the page: the Logbooks filter lives in the URL hash (#logbooks=…), so that hash opens Logbooks.
-  const [page, setPage] = useState<Page>(() => (/(?:^#|&)logbooks=/.test(window.location.hash) ? 'equipment' : 'home'));
-  const [openId, setOpenId] = useState<number | undefined>(undefined);
+  const [page, setPage] = useState<Page>(() => (scanned !== undefined || /(?:^#|&)logbooks=/.test(window.location.hash) ? 'equipment' : 'home'));
+  const [openId, setOpenId] = useState<number | undefined>(scanned);
   // Phone width: the links fold behind one Menu button (desktop shows them as before).
   const [menuOpen, setMenuOpen] = useState(false);
+
+  // The scanned item is now open in state: drop #open= from the URL so a later navigation or reload stays clean.
+  useEffect(() => {
+    if (scanned === undefined) return;
+    try { window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`); } catch { /* ignore */ }
+    // Run once on mount for the scanned link.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const refresh = useCallback(async () => {
     try {

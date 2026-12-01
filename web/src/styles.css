@@ -602,3 +602,25 @@ table.register td:last-child, table.register th:last-child { padding-right: 16px
 .skel-page .dash-panel { margin-bottom: 14px; }
 @media (max-width: 700px) { .skel-cols { grid-template-columns: repeat(2, 1fr); } }
 @media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
+
+/* D-91: equipment QR labels. A page-header row keeps the "Print QR label" button beside the title; the dialog previews
+   the labels, and printing shows only the labels (each a small card: code, name and QR), one or many at once. */
+.row.between { justify-content: space-between; align-items: center; }
+.qr-print { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 4px; }
+.qr-label { display: flex; align-items: center; gap: 14px; width: 300px; box-sizing: border-box;
+  border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 14px 16px; background: var(--card); }
+.qr-label .qr-img { width: 108px; height: 108px; flex: none; }
+.qr-label .qr-img svg { width: 100%; height: 100%; display: block; }
+.qr-label .qr-img.placeholder { background: var(--line); border-radius: 6px; }
+.qr-label .qr-meta { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.qr-label .qr-meta strong { font-size: 1.05rem; word-break: break-word; }
+.qr-label .qr-meta span { color: var(--muted); word-break: break-word; }
+@media print {
+  /* Print only the labels: hide everything, then show the label sheet at the top of the page. */
+  body * { visibility: hidden; }
+  .qr-print, .qr-print * { visibility: visible; }
+  .qr-print { position: absolute; left: 0; top: 0; width: 100%; margin: 0; gap: 8px; }
+  .qr-label { page-break-inside: avoid; border-color: #000; }
+  .qr-label .qr-img.placeholder { display: none; }
+}
+@page { size: A4; margin: 10mm; }
