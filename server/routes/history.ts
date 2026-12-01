@@ -10,7 +10,7 @@ import { changeLines, entryLines } from '../changes.js';
 import { FAILURE_CATEGORY_LABEL, ITEM_ACTION_LABEL, STATE_NAME, TYPE_LABEL } from '../labels.js';
 import { canonical } from '../signatures.js';
 import { SOPS_OFF, pullSops, sopRefsOf } from '../sops.js';
-import { PLANT_TZ, plantDay, statusOf, type StatusContext } from '../status.js';
+import { holdEnds, PLANT_TZ, plantDay, statusOf, type StatusContext } from '../status.js';
 import {
   breakdowns, filterAndSort, breakdownStats, checkDetails, detailsSchema, detailsVersions, locationHistory, registerQuery, reliability,
   type Breakdown,
@@ -78,7 +78,9 @@ async function trueBatchHistory(sql: Sql, uses: TrueBatchUses[], batches: BatchR
     throw e;
   })));
   const notes = uses.filter((_, i) => read[i] === null).map((u) => usesOffHistoryNote(u.source));
-  const all = read.flatMap((r) => r ?? []);
+  // Fix round 3 (1 Dec 2026): a hold of a bulk ends as on the status (D-88, D-89), not shown open after the tank was
+  // emptied to packing or used again.
+  const all = (await holdEnds(read.flatMap((r) => r ?? []), uses)).map((x) => x.use);
   const products = new Map<string, string | null>();
   // D-76: a LIMS use is for an analysis, not a batch: no product looked up.
   for (const b of new Set(all.filter((u) => !u.productCode && u.source !== QLIMS).map((u) => u.batchNumber))) {

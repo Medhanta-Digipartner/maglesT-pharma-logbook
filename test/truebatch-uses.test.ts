@@ -543,6 +543,7 @@ describe('the hold ends once the bulk is all issued to packing (D-89)', () => {
   const x = () => SCHEMA.truebatch_liquids;
   const xp = () => SCHEMA.truebatch_liquids_packing;
   const step = 'Holding the bulk for packing (hold 168 h from 30 Nov 2026, 23:07 IST)';
+  const day = (offset = 0) => new Date(Date.now() + offset * 86_400_000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
   beforeAll(async () => {
     await t.owner.unsafe(`alter table ${x()}.equipment_use_v1 add column if not exists holds_bulk boolean;
       alter table ${x()}.batch_fact_v1 add column if not exists good_quantity numeric, add column if not exists good_unit text;
@@ -580,11 +581,16 @@ describe('the hold ends once the bulk is all issued to packing (D-89)', () => {
     expect(s).toMatchObject({ state: 'dirty', inUse: null,
       lastTrueBatchUse: { batch: b, source: 'TrueBatch Oral Liquids', step: `${step}; all issued to packing batch ${xp().toUpperCase()}-9` } });
     expect(s.blockers.join(' ')).not.toMatch(/In use/);
+    // Fix round 3 (1 Dec 2026): the history card ends the hold by the same rule (it showed it open).
+    const histUse = async () => ((await call(t.app, c.qa!, 'GET', `/api/equipment/${a.id}/history?fromDay=${day(-3)}&toDay=${day()}`)).json().events as
+      { kind: string; use?: { batch: string; endedAt: string | null; step: string } }[]).find((e) => e.kind === 'truebatch' && e.use!.batch === b)!.use!;
+    expect(await histUse()).toMatchObject({ endedAt: expect.any(String), step: `${step}; all issued to packing batch ${xp().toUpperCase()}-9` });
     // Cleaned and verified: clean, and a new bulk is transferred into it.
     await verify((await cleaning(a.id)).json().id);
     expect((await status(a.id)).state).toBe('clean');
     await transfer(a.code);
     expect(await status(a.id)).toMatchObject({ state: 'in_use', inUse: { batch: `${x().toUpperCase()}-1` } });
+    expect((await histUse()).endedAt).not.toBeNull();
   });
 
   it('LB-08: a part issue keeps the hold (the rest waits in the tank) until all of the bulk is issued and filled', async () => {

@@ -175,25 +175,36 @@ async function trueBatchUses(sql: Sql | Tx, sources: TrueBatchUses[]): Promise<P
   const usesOff = sources.filter((_, i) => read[i] === null).map((s) => s.source);
   const byCode = new Map<string, { open: TrueBatchUse | null; last: TrueBatchUse | null }>();
   const all = read.flatMap((r) => r ?? []);
-  // D-89: the packing batches' issues of the bulks held open, from every packing product that publishes them.
-  const held = all.filter((u) => !u.endedAt && u.holds);
-  const issues = held.length ? (await Promise.all(sources.map((s) => s.bulkIssues?.([...new Set(held.map((u) => u.batchNumber))]) ?? []))).flat() : [];
-  for (let u of all) {
-    if (!u.endedAt && u.holds) {
-      const mine = issues.filter((i) => i.bulk.toUpperCase() === u.batchNumber.toUpperCase());
-      // D-88: a later use of the item ends the hold (the tank was emptied and used again), except a packing batch filling
-      // this bulk from it (D-89: the rest of a part issue still waits in it).
-      if (all.some((x) => x !== u && x.code === u.code && x.startedAt > u.startedAt && !mine.some((i) => i.batchNumber === x.batchNumber))) continue;
-      // D-89: all of the bulk issued to packing, and every packing batch of it done with it: the hold ended then.
-      const emptied = bulkEmptiedAt(u, mine);
-      if (emptied) u = { ...u, endedAt: emptied, step: `${u.step}; all issued to packing batch ${mine.map((i) => i.batchNumber).join(', ')}` };
-    }
+  for (const { use: u, endedBy } of await holdEnds(all, sources)) {
+    // D-88: a hold a later use ended is left out (the tank was emptied and used again).
+    if (endedBy === 'later use') continue;
     const s = byCode.get(u.code) ?? { open: null, last: null };
     if (u.endedAt) { if (!s.last || u.endedAt > s.last.endedAt!) s.last = u; }
     else if (!s.open || u.startedAt > s.open.startedAt) s.open = u;
     byCode.set(u.code, s);
   }
   return { trueBatch: new Map(items.flatMap((i) => (byCode.has(i.code) ? [[i.id, byCode.get(i.code)!] as const] : []))), usesOff };
+}
+/**
+ * The end of each open hold of a bulk (D-88, D-89), one rule for the status and the history card (fix round 3, 1 Dec
+ * 2026: the history card showed an ended hold as open): a later use of the item ends it (the tank was emptied and used
+ * again; endedAt is that use's start), except a packing batch filling this bulk from it (the rest of a part issue still
+ * waits in it); all of the bulk issued to packing with every packing batch of it done with it ends it then (bulkEmptiedAt).
+ * Other uses come back as they are.
+ */
+export async function holdEnds(all: TrueBatchUse[], sources: TrueBatchUses[]): Promise<{ use: TrueBatchUse; endedBy: 'later use' | 'packing' | null }[]> {
+  // D-89: the packing batches' issues of the bulks held open, from every packing product that publishes them.
+  const held = all.filter((u) => !u.endedAt && u.holds);
+  const issues = held.length ? (await Promise.all(sources.map((s) => s.bulkIssues?.([...new Set(held.map((u) => u.batchNumber))]) ?? []))).flat() : [];
+  return all.map((u) => {
+    if (u.endedAt || !u.holds) return { use: u, endedBy: null };
+    const mine = issues.filter((i) => i.bulk.toUpperCase() === u.batchNumber.toUpperCase());
+    const later = all.filter((x) => x !== u && x.code === u.code && x.startedAt > u.startedAt && !mine.some((i) => i.batchNumber === x.batchNumber))
+      .sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime())[0];
+    if (later) return { use: { ...u, endedAt: later.startedAt }, endedBy: 'later use' };
+    const emptied = bulkEmptiedAt(u, mine);
+    return emptied ? { use: { ...u, endedAt: emptied, step: `${u.step}; all issued to packing batch ${mine.map((i) => i.batchNumber).join(', ')}` }, endedBy: 'packing' } : { use: u, endedBy: null };
+  });
 }
 /**
  * D-89 (fix round 3, 1 Dec 2026): when the bulk a holding tank holds is all issued to packing and every packing batch of

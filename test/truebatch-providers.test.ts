@@ -7,8 +7,9 @@ import { TRUEBATCH_PROVIDERS, trueBatchUrlKey } from '../server/truebatch-provid
 // D-75: the TrueBatch products the Logbook reads are one list; each is read when its platform link gives its URL.
 const env = { LOGBOOK_DATABASE_URL: 'postgres://app:pw@db:5432/logbook', MASTER_DATA_DATABASE_URL: 'postgres://app:pw@db:5432/master_data',
   OIDC_ISSUER: 'https://site.test/oidc', OIDC_CLIENT_SECRET: 'x', OIDC_REDIRECT_URI: 'https://logbook.site.test/cb' };
-// The readers query only when asked: building them needs no database.
-const q = {} as Sql;
+// The readers query only when asked: building them needs no database (they build their query fragments, D-87: a stub
+// that makes fragments and never runs one).
+const q = (() => ({})) as unknown as Sql;
 const link = (id: string) => ({ provider: TRUEBATCH_PROVIDERS.find((p) => p.id === id)!, q });
 
 describe('the TrueBatch products the Logbook reads (D-75)', () => {

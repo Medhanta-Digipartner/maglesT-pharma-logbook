@@ -169,14 +169,19 @@ export function sqlTrueBatchUses(q: Sql, schema = 'report', source: UseSource = 
     inPeriod: async (code, from, to) => {
       try {
         const product = batchView ? q`(select b.product_code from ${v(batchView)} b where b.batch_number = u.batch_number limit 1)` : q`null::text`;
-        return (await q<{ code: string; batch_number: string; step: string | null; started_at: Date; ended_at: Date | null; product_code: string | null }[]>`
-          select u.code, u.batch_number, u.step, u.started_at, u.ended_at, ${product} as product_code
+        // Fix round 3 (1 Dec 2026): a held bulk with its good quantity, so the history card ends the hold as the status
+        // does (D-89, status.ts holdEnds).
+        const good = batchView ? q`(select jsonb_build_object('q', to_jsonb(b)->>'good_quantity', 'u', to_jsonb(b)->>'good_unit') from ${v(batchView)} b
+          where u.holds and b.batch_number = u.batch_number limit 1)` : q`null::jsonb`;
+        return (await q<{ code: string; batch_number: string; step: string | null; started_at: Date; ended_at: Date | null; product_code: string | null; holds: boolean;
+          good: { q: string | null; u: string | null } | null }[]>`
+          select u.code, u.batch_number, u.step, u.started_at, u.ended_at, ${product} as product_code, u.holds, ${good} as good
           from ${uses} u
           where u.code = ${code.toUpperCase()}
             and u.started_at < ${to} and (u.ended_at is null or u.ended_at >= ${from})
           order by 4, u.batch_number limit 5000`)
           .map((r) => ({ code: r.code, batchNumber: r.batch_number, step: r.step ?? '', startedAt: r.started_at, endedAt: r.ended_at, source,
-            productCode: r.product_code }));
+            productCode: r.product_code, ...(r.holds ? { holds: true, bulkGood: r.good?.q ?? null, bulkUnit: r.good?.u ?? null } : {}) }));
       } catch (e) { if (isCut(e)) throw new UsesOff(source); throw e; }
     },
     ...(packingView ? {
