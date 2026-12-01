@@ -524,7 +524,7 @@ describe('a holding tank holding the bulk for packing (D-88)', () => {
     // The batch is released (no longer in production), yet the tank holds its bulk: in use, never dirty.
     const s = await status(a.id);
     expect(s).toMatchObject({ state: 'in_use', inUse: { batch, source: 'TrueBatch Oral Liquids', stage: step } });
-    expect(s.blockers).toEqual([`In use by batch ${batch} in TrueBatch Oral Liquids (${step}): the bulk waits in it for packing. It ends when packing fills the bulk from it, or the bulk's hold runs out.`]);
+    expect(s.blockers).toEqual([`In use by batch ${batch} in TrueBatch Oral Liquids (${step}): the bulk waits in it for packing. It ends when the bulk is all issued to packing and filled, the batch is rejected, or the bulk's hold runs out.`]);
     // Packing fills the bulk from the tank: in use by the packing batch.
     await tbUse(`${xp.toUpperCase()}-P9`, a.code, { schema: xp, startedMinutesAgo: 0 });
     expect(await status(a.id)).toMatchObject({ state: 'in_use', inUse: { batch: `${xp.toUpperCase()}-P9`, source: 'TrueBatch Oral Liquids Packing' } });
@@ -536,5 +536,67 @@ describe('a holding tank holding the bulk for packing (D-88)', () => {
     await verify((await cleaning(b.id)).json().id);
     await tbUse(batch, b.code, { schema: x });
     expect((await status(b.id)).state).not.toBe('in_use');
+  });
+});
+
+describe('the hold ends once the bulk is all issued to packing (D-89)', () => {
+  const x = () => SCHEMA.truebatch_liquids;
+  const xp = () => SCHEMA.truebatch_liquids_packing;
+  const step = 'Holding the bulk for packing (hold 168 h from 30 Nov 2026, 23:07 IST)';
+  beforeAll(async () => {
+    await t.owner.unsafe(`alter table ${x()}.equipment_use_v1 add column if not exists holds_bulk boolean;
+      alter table ${x()}.batch_fact_v1 add column if not exists good_quantity numeric, add column if not exists good_unit text;
+      alter table ${xp()}.packing_batch_v1 add column if not exists bulk_batch_number text, add column if not exists bulk_issued numeric,
+        add column if not exists bulk_unit text, add column if not exists bulk_done_at timestamptz`);
+  });
+  /** A released bulk batch whose bulk (good quantity in L) waits in the tank since `hoursAgo`. */
+  const bulk = async (no: string, code: string, good: string, hoursAgo: number) => {
+    await t.owner.unsafe(`insert into ${x()}.batch_fact_v1 (batch_number, product_code, status, issued_at, completed_at, released, good_quantity, good_unit)
+      values ($1, 'FG-NEW', 'RELEASED', now() - interval '3 days', now() - interval '2 days', true, $2, 'L')`, [no, good]);
+    await t.owner.unsafe(`insert into ${x()}.equipment_use_v1 (batch_number, equipment_code, equipment_type, room_code, step, started_at, ended_at, data_as_of, step_name, holds_bulk)
+      values ($1, $2, 'Holding tank', 'GRAN-TB', 'manufacture/transfer', now() - make_interval(hours => $3), null, now(), $4, true)`, [no, code, hoursAgo, step]);
+  };
+  /** A packing batch issued `issued` L of the bulk, done with it `doneMinutesAgo` minutes ago (null: still filling). */
+  const packed = (no: string, of: string, issued: string, doneMinutesAgo: number | null) => t.owner.unsafe(`
+    insert into ${xp()}.packing_batch_v1 (batch_number, coded_batch_number, product_code, status, issued_at, released, bulk_batch_number, bulk_issued, bulk_unit, bulk_done_at)
+    values ($1, $2, 'FG-NEW-PK', 'IN_PRODUCTION', now() - interval '1 day', false, $2, $3, 'L', case when $4::int is null then null else now() - make_interval(mins => $4::int) end)`,
+    [no, of, issued, doneMinutesAgo]);
+  const transfer = (code: string) => t.owner.unsafe(`insert into ${x()}.equipment_use_v1 (batch_number, equipment_code, equipment_type, room_code, step, started_at, ended_at, data_as_of, step_name, holds_bulk)
+    values ('${x().toUpperCase()}-1', $1, 'Holding tank', 'GRAN-TB', 'manufacture/transfer', now(), null, now(), 'Manufacturing › transfer', true)`, [code]);
+
+  it('LB-08: a bulk packed before the tank was recorded by packing (no tank use from packing) frees the tank once all issued and filled: dirty, then clean, and the next transfer may use it', async () => {
+    const a = await item();
+    await verify((await cleaning(a.id)).json().id);
+    const b = `${x().toUpperCase()}-13`;
+    await bulk(b, a.code, '19.8', 24);
+    // The bulk waits in the tank: in use, the next bulk transfer is refused (TrueBatch reads inUse).
+    expect(await status(a.id)).toMatchObject({ state: 'in_use', inUse: { batch: b, source: 'TrueBatch Oral Liquids' } });
+    // Packing issued all of it (19.800 L), still filling: the bulk still waits.
+    await packed(`${xp().toUpperCase()}-9`, b, '19.800', null);
+    expect(await status(a.id)).toMatchObject({ state: 'in_use', inUse: { batch: b } });
+    // Filled (its filling stage closed): the hold ended then; the tank is dirty as after any use, nothing in use.
+    await t.owner.unsafe(`update ${xp()}.packing_batch_v1 set bulk_done_at = now() where batch_number = $1`, [`${xp().toUpperCase()}-9`]);
+    const s = await status(a.id);
+    expect(s).toMatchObject({ state: 'dirty', inUse: null,
+      lastTrueBatchUse: { batch: b, source: 'TrueBatch Oral Liquids', step: `${step}; all issued to packing batch ${xp().toUpperCase()}-9` } });
+    expect(s.blockers.join(' ')).not.toMatch(/In use/);
+    // Cleaned and verified: clean, and a new bulk is transferred into it.
+    await verify((await cleaning(a.id)).json().id);
+    expect((await status(a.id)).state).toBe('clean');
+    await transfer(a.code);
+    expect(await status(a.id)).toMatchObject({ state: 'in_use', inUse: { batch: `${x().toUpperCase()}-1` } });
+  });
+
+  it('LB-08: a part issue keeps the hold (the rest waits in the tank) until all of the bulk is issued and filled', async () => {
+    const a = await item();
+    await verify((await cleaning(a.id)).json().id);
+    const b = `${x().toUpperCase()}-20`;
+    await bulk(b, a.code, '20', 24);
+    await packed(`${xp().toUpperCase()}-21`, b, '12', 30);
+    expect(await status(a.id)).toMatchObject({ state: 'in_use', inUse: { batch: b } });
+    await packed(`${xp().toUpperCase()}-22`, b, '8', null);
+    expect(await status(a.id)).toMatchObject({ state: 'in_use', inUse: { batch: b } });
+    await t.owner.unsafe(`update ${xp()}.packing_batch_v1 set bulk_done_at = now() where batch_number = $1`, [`${xp().toUpperCase()}-22`]);
+    expect(await status(a.id)).toMatchObject({ state: 'dirty', inUse: null, lastTrueBatchUse: { batch: b } });
   });
 });

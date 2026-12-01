@@ -103,8 +103,12 @@ export const QLIMS = 'Medhanta QLIMS';
 export const useOf = (source: UseSource) => (source === QLIMS ? 'analysis' : 'batch');
 // D-67: productCode, the batch's product (from the batch view; null without one, e.g. packing).
 // D-88: holds, a holding tank holding its batch's bulk for packing (equipment_use_v1.holds_bulk).
+// D-89: bulkGood, bulkUnit, the bulk batch's good quantity and unit (batch_fact_v1.good_quantity, good_unit) on such a use.
 export interface TrueBatchUse { code: string; batchNumber: string; step: string; startedAt: Date; endedAt: Date | null; source: UseSource; productCode?: string | null;
-  holds?: boolean }
+  holds?: boolean; bulkGood?: string | null; bulkUnit?: string | null }
+/** D-89: a packing batch's issue of a bulk batch (packing_batch_v1): the bulk issued (net of what went back), and when
+ * the packing batch was done with it (its filling stage closed, or approved or terminated; null while it fills). */
+export interface BulkIssue { bulk: string; batchNumber: string; issued: string | null; unit: string | null; doneAt: Date | null; source: UseSource }
 export interface TrueBatchUses {
   /** The product that records the uses (for messages). */
   source: UseSource;
@@ -112,13 +116,16 @@ export interface TrueBatchUses {
   latest(codes: string[]): Promise<TrueBatchUse[]>;
   /** D-72: every use of one item (its code) that overlaps the period [from, to), oldest first, for the history card. */
   inPeriod(code: string, from: Date, to: Date): Promise<TrueBatchUse[]>;
+  /** D-89 (a packing product): its packing batches' issues of these bulk batches; none from a view without the columns,
+   * or while the link is off (the hold then stays). */
+  bulkIssues?(bulks: string[]): Promise<BulkIssue[]>;
 }
 /** The uses of one product could not be read: its link is off. */
 export class UsesOff extends ConnectionOff {
   constructor(readonly source: UseSource) { super(); this.message = `Connection to ${source} (${source === QLIMS ? 'instrument' : 'machine and room'} uses) is off. Ask your administrator.`; }
 }
 export function sqlTrueBatchUses(q: Sql, schema = 'report', source: UseSource = 'TrueBatch', batchView: string | null = 'batch_fact_v1',
-  view = 'equipment_use_v1', roomsOfUses = false): TrueBatchUses {
+  view = 'equipment_use_v1', roomsOfUses = false, packingView: string | null = null): TrueBatchUses {
   const v = (name: string) => q(`${schema}.${name}`);
   const stepOf = q`coalesce(nullif(to_jsonb(u)->>'step_name', ''), u.step)`;
   const roomOf = q`upper(nullif(to_jsonb(u)->>'room_code', ''))`;
@@ -144,15 +151,19 @@ export function sqlTrueBatchUses(q: Sql, schema = 'report', source: UseSource = 
         ? q`exists (select 1 from ${v(batchView)} b where b.batch_number = u.batch_number and ${q.unsafe(IN_PRODUCTION)})` : q`true`;
       try {
         const product = batchView ? q`(select b.product_code from ${v(batchView)} b where b.batch_number = u.batch_number limit 1)` : q`null::text`;
+        // D-89: the good quantity of a held bulk (through the row as JSON: a view without it gives none).
+        const good = batchView ? q`(select jsonb_build_object('q', to_jsonb(b)->>'good_quantity', 'u', to_jsonb(b)->>'good_unit') from ${v(batchView)} b
+          where u.holds and b.batch_number = u.batch_number limit 1)` : q`null::jsonb`;
         // D-88: an open use that holds the bulk counts after its batch is done (the bulk waits in it for packing).
-        return (await q<{ code: string; batch_number: string; step: string; started_at: Date; ended_at: Date | null; product_code: string | null; holds: boolean }[]>`
-          select distinct on (u.code, u.ended_at is null) u.code, u.batch_number, u.step, u.started_at, u.ended_at, ${product} as product_code, u.holds
+        return (await q<{ code: string; batch_number: string; step: string; started_at: Date; ended_at: Date | null; product_code: string | null; holds: boolean;
+          good: { q: string | null; u: string | null } | null }[]>`
+          select distinct on (u.code, u.ended_at is null) u.code, u.batch_number, u.step, u.started_at, u.ended_at, ${product} as product_code, u.holds, ${good} as good
           from ${uses} u
           where u.code = any(${codes.map((c) => c.toUpperCase())})
             and (u.ended_at is not null or u.holds or ${inProduction})
           order by u.code, u.ended_at is null, coalesce(u.ended_at, u.started_at) desc nulls last`)
           .map((r) => ({ code: r.code, batchNumber: r.batch_number, step: r.step ?? '', startedAt: r.started_at, endedAt: r.ended_at, source,
-            productCode: r.product_code, ...(r.holds ? { holds: true } : {}) }));
+            productCode: r.product_code, ...(r.holds ? { holds: true, bulkGood: r.good?.q ?? null, bulkUnit: r.good?.u ?? null } : {}) }));
       } catch (e) { if (isCut(e)) throw new UsesOff(source); throw e; }
     },
     inPeriod: async (code, from, to) => {
@@ -168,6 +179,22 @@ export function sqlTrueBatchUses(q: Sql, schema = 'report', source: UseSource = 
             productCode: r.product_code }));
       } catch (e) { if (isCut(e)) throw new UsesOff(source); throw e; }
     },
+    ...(packingView ? {
+      bulkIssues: async (bulks: string[]) => {
+        try {
+          return (await q<{ bulk: string; batch_number: string; issued: string | null; unit: string | null; done_at: Date | null }[]>`
+            select p.j->>'bulk_batch_number' as bulk, p.j->>'batch_number' as batch_number, nullif(p.j->>'bulk_issued', '') as issued,
+              nullif(p.j->>'bulk_unit', '') as unit, (p.j->>'bulk_done_at')::timestamptz as done_at
+            from (select to_jsonb(x) as j from ${v(packingView)} x) p
+            where upper(p.j->>'bulk_batch_number') = any(${bulks.map((b) => b.toUpperCase())})`)
+            .map((r) => ({ bulk: r.bulk, batchNumber: r.batch_number, issued: r.issued, unit: r.unit, doneAt: r.done_at, source }));
+        } catch (e) {
+          // Not published (no such view) or the link is off: no issues known, so the hold stays.
+          if (isCut(e)) return [];
+          throw e;
+        }
+      },
+    } : {}),
   };
 }
 
@@ -244,6 +271,6 @@ export function trueBatchReaders(links: TrueBatchLink[]): { batches: BatchRecord
   return {
     batches: mergeBatches([...batchesOf(false), ...batchesOf(true)]),
     uses: ordered.map((l) => sqlTrueBatchUses(l.q, l.schema ?? 'report', l.provider.name, l.provider.packing ? null : 'batch_fact_v1',
-      'equipment_use_v1', l.provider.packing)),
+      'equipment_use_v1', l.provider.packing, l.provider.packing ? 'packing_batch_v1' : null)),
   };
 }

@@ -1,7 +1,7 @@
 import type { Sql, Tx } from './db.js';
 import { careByLocalId, type Care, type Master } from './master.js';
 import { QualificationOff, type MediaFill, type Qualification, type QualStatus } from './qualification.js';
-import { QLIMS, UsesOff, type TrueBatchUse, type TrueBatchUses, type UseSource } from './batches.js';
+import { QLIMS, UsesOff, type BulkIssue, type TrueBatchUse, type TrueBatchUses, type UseSource } from './batches.js';
 import { dayText, timeText } from './dates.js';
 
 // Plant time zone: calibration due dates are plant-local dates (D-19).
@@ -175,15 +175,40 @@ async function trueBatchUses(sql: Sql | Tx, sources: TrueBatchUses[]): Promise<P
   const usesOff = sources.filter((_, i) => read[i] === null).map((s) => s.source);
   const byCode = new Map<string, { open: TrueBatchUse | null; last: TrueBatchUse | null }>();
   const all = read.flatMap((r) => r ?? []);
-  for (const u of all) {
-    // D-88: a hold of a bulk ends at the item's next use (TrueBatch Liquids Packing filling the bulk from the tank).
-    if (!u.endedAt && u.holds && all.some((x) => x !== u && x.code === u.code && x.startedAt > u.startedAt)) continue;
+  // D-89: the packing batches' issues of the bulks held open, from every packing product that publishes them.
+  const held = all.filter((u) => !u.endedAt && u.holds);
+  const issues = held.length ? (await Promise.all(sources.map((s) => s.bulkIssues?.([...new Set(held.map((u) => u.batchNumber))]) ?? []))).flat() : [];
+  for (let u of all) {
+    if (!u.endedAt && u.holds) {
+      const mine = issues.filter((i) => i.bulk.toUpperCase() === u.batchNumber.toUpperCase());
+      // D-88: a later use of the item ends the hold (the tank was emptied and used again), except a packing batch filling
+      // this bulk from it (D-89: the rest of a part issue still waits in it).
+      if (all.some((x) => x !== u && x.code === u.code && x.startedAt > u.startedAt && !mine.some((i) => i.batchNumber === x.batchNumber))) continue;
+      // D-89: all of the bulk issued to packing, and every packing batch of it done with it: the hold ended then.
+      const emptied = bulkEmptiedAt(u, mine);
+      if (emptied) u = { ...u, endedAt: emptied, step: `${u.step}; all issued to packing batch ${mine.map((i) => i.batchNumber).join(', ')}` };
+    }
     const s = byCode.get(u.code) ?? { open: null, last: null };
     if (u.endedAt) { if (!s.last || u.endedAt > s.last.endedAt!) s.last = u; }
     else if (!s.open || u.startedAt > s.open.startedAt) s.open = u;
     byCode.set(u.code, s);
   }
   return { trueBatch: new Map(items.flatMap((i) => (byCode.has(i.code) ? [[i.id, byCode.get(i.code)!] as const] : []))), usesOff };
+}
+/**
+ * D-89 (fix round 3, 1 Dec 2026): when the bulk a holding tank holds is all issued to packing and every packing batch of
+ * it is done with it (its filling stage closed, or approved or terminated): the last of those times; null while it still
+ * waits (nothing issued, a packing batch still filling, or less issued than the bulk's good quantity). Without a good
+ * quantity in the same unit, the issues once done count as all of it.
+ */
+export function bulkEmptiedAt(hold: Pick<TrueBatchUse, 'bulkGood' | 'bulkUnit'>, issues: BulkIssue[]): Date | null {
+  if (!issues.length || issues.some((i) => !i.doneAt)) return null;
+  const milli = (x: string | null | undefined) => (x == null || x.trim() === '' || !Number.isFinite(Number(x)) ? null : Math.round(Number(x) * 1000));
+  const good = milli(hold.bulkGood);
+  if (good !== null && issues.every((i) => milli(i.issued) !== null && (!hold.bulkUnit || !i.unit || i.unit === hold.bulkUnit))) {
+    if (issues.reduce((sum, i) => sum + milli(i.issued)!, 0) < good) return null;
+  }
+  return new Date(Math.max(...issues.map((i) => i.doneAt!.getTime())));
 }
 export async function statusContext(sql: Sql | Tx, master: Master, qualification: Qualification | null, uses: TrueBatchUses[] = []): Promise<StatusContext> {
   const care = await careByLocalId(sql, master);
@@ -288,7 +313,7 @@ export const IN_USE = 'In use: end the current use first.';
  * the batch is done with the item there (the last stage using it closes, or the batch is approved or terminated). */
 export const inTrueBatch = (batch: string, step: string, source: UseSource = 'TrueBatch', holds = false) => holds
   // D-88: a holding tank holding the bulk for packing.
-  ? `In use by batch ${batch} in ${source}${step ? ` (${step})` : ''}: the bulk waits in it for packing. It ends when packing fills the bulk from it, or the bulk's hold runs out.`
+  ? `In use by batch ${batch} in ${source}${step ? ` (${step})` : ''}: the bulk waits in it for packing. It ends when the bulk is all issued to packing and filled, the batch is rejected, or the bulk's hold runs out.`
   : source === QLIMS
   // D-76: a lab instrument use open in LIMS, for an analysis.
   ? `In use by analysis ${batch} in ${source}${step ? ` (${step})` : ''}: it ends when the analysis is done with it in ${source} (every step naming it is signed done, or the analysis is stopped or reviewed).`
