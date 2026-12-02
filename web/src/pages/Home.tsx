@@ -373,7 +373,8 @@ export function Home({ me, onOpen }: { me: Me; onOpen: (equipmentId: number) => 
   }, []);
 
   const byId = new Map(equipment.map((e) => [e.id, e]));
-  const items: Item[] = statuses.flatMap((st) => { const eq = byId.get(st.equipmentId); return eq?.active ? [{ eq, st }] : []; });
+  // PL-08: retired items are left out of every list and count (never dirty or due a cleaning).
+  const items: Item[] = statuses.flatMap((st) => { const eq = byId.get(st.equipmentId); return eq?.active && st.state !== 'retired' ? [{ eq, st }] : []; });
   const code = (id: number) => byId.get(id)?.code ?? '';
   const inProgress = open.filter((e) => e.inProgress);
   const hour = new Date().getHours();

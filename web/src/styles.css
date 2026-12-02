@@ -138,6 +138,7 @@ table.register td, table.register th { padding: 10px 10px; }
 .chip-bad { background: var(--bad-soft); color: var(--bad); }
 .chip-warn { background: var(--warn-soft); color: var(--warn); }
 .chip-info { background: var(--info-soft); color: var(--info); }
+.chip-off { background: var(--line); color: var(--muted); }
 .status { font-size: 0.8rem; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: var(--line); }
 .status.in-force { background: var(--ok-soft); color: var(--ok); }
 .muted { color: var(--muted); }

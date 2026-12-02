@@ -225,7 +225,8 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
         : <WorkOrdersTab me={me} equipment={equipment} dues={status?.dues ?? []} onOpen={setWoOpen} />)}
       {tab === 'log' && <>
       <div className="row">
-        {activities.length > 0 && (
+        {!equipment.active && <p className="muted">Retired: not active in master data. No new entries (no cleaning or use) are taken.</p>}
+        {equipment.active && activities.length > 0 && (
           <form className="new-entry" onSubmit={(ev) => { ev.preventDefault(); const a = ACTIVITIES.find((x) => x.key === activity); if (a) setForm({ type: a.type, preset: a.preset }); }}>
             <label>Activity
               <select value={activity} onChange={(ev) => setActivity(ev.target.value)} aria-label="Activity">
@@ -236,7 +237,7 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
             <button className="primary" type="submit" disabled={!activity}>+ New entry</button>
           </form>
         )}
-        {switchedOn.length === 0 && <p className="muted">No logbook types are switched on for this item yet.</p>}
+        {equipment.active && switchedOn.length === 0 && <p className="muted">No logbook types are switched on for this item yet.</p>}
       </div>
       {error && <p className="error">{error}</p>}
       <p className="muted">This list shows the entries made in the Logbook. Uses recorded in TrueBatch and other products, master data
@@ -454,6 +455,8 @@ export function UseCheck({ status: s, requalEveryMonths }: { status: EquipmentSt
   const rq = due('requalification');
   const cleaningBad = has(/^(Dirty|Clean-hold|Cleaning overdue)/);
   const calBad = has(/^(Calibration|Not calibrated|Re-calibration)/);
+  // PL-08: a retired item is not for use and nothing is due on it: no cleaning or other check is asked.
+  if (s.state === 'retired') return <ul className="use-check" aria-label="Before use">{line('Status', true, false, 'Retired: not active in master data, not for use. No cleaning or other activity is due.')}</ul>;
   return (
     <ul className="use-check" aria-label="Before use">
       {line('Cleaning status', cleaningBad, Boolean(s.deadline?.soon), cleaningBad ? s.blockers.find((b) => /^(Dirty|Clean-hold|Cleaning overdue)/.test(b))!

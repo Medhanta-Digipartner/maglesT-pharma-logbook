@@ -10,7 +10,10 @@ export const PLANT_TZ = process.env.DISPLAY_TZ ?? 'Asia/Kolkata';
 // Equipment and area status (LB-05–08), computed from the latest entry versions. Nothing is stored:
 // the log is the single source of truth.
 
-export type StatusCode = 'in_use' | 'in_change_over' | 'sterile_expired' | 'dirty' | 'dirty_expired' | 'clean' | 'clean_expired' | 'cleaning_due' | 'pm_overdue' | 'requalification_overdue' | 'not_qualified' | 'out_of_service' | 'calibration_overdue' | 'calibration_failed' | 'not_calibrated' | 'available';
+export type StatusCode = 'in_use' | 'in_change_over' | 'sterile_expired' | 'dirty' | 'dirty_expired' | 'clean' | 'clean_expired' | 'cleaning_due' | 'pm_overdue' | 'requalification_overdue' | 'not_qualified' | 'out_of_service' | 'calibration_overdue' | 'calibration_failed' | 'not_calibrated' | 'available' | 'retired';
+
+/** PL-08: the blocker of an item retired (not active) in master data. */
+export const RETIRED = 'Not active in master data: not for use.';
 
 export interface EquipmentStatus {
   equipmentId: number;
@@ -261,7 +264,7 @@ interface Facts {
   id: number;
   kind: 'equipment' | 'instrument' | 'area';
   // From master data (platform D-24), merged in after the query; D-84: with the Logbook's room.
-  care: Care & { needsCalibration: boolean; addedAt: Date; room?: string | null; masterRoom?: string | null; movedAt?: Date | null };
+  care: Care & { needsCalibration: boolean; addedAt: Date; active?: boolean; room?: string | null; masterRoom?: string | null; movedAt?: Date | null };
   // D-85: the reservation in force now or the next one, as JSON from the query.
   reservation: { id: number; from: string; until: string; batch: string | null; by: string; purpose: string } | null;
   qual: QualStatus | null;
@@ -709,12 +712,15 @@ export function deriveStatus(f: Facts): EquipmentStatus {
       ? 'out_of_service'
       : (calState ?? sterileState ?? duesState ?? cleanState ?? 'available');
 
+  // PL-08: an item retired in master data is not for use and nothing is due on it: it is never dirty, due a cleaning or
+  // overdue (so never in a dirty, to-clean or due list or count), and its status says it is retired.
+  const retired = f.care.active === false;
   return {
     equipmentId: f.id,
-    state,
-    blockers,
-    cycleBlockers,
-    warnings,
+    state: retired ? 'retired' : state,
+    blockers: retired ? [RETIRED, ...blockers.filter(isInUse)] : blockers,
+    cycleBlockers: retired ? [RETIRED] : cycleBlockers,
+    warnings: retired ? [] : warnings,
     inUse,
     lastUseEnd: f.last_use_end,
     lastTrueBatchUse,
@@ -722,18 +728,18 @@ export function deriveStatus(f: Facts): EquipmentStatus {
     lastDecontamination: f.last_vhp_pass_at,
     lastGloveTest: f.oldest_glove_test_at,
     sterileValidUntil,
-    sterileDues,
-    cleanUntil,
+    sterileDues: retired ? [] : sterileDues,
+    cleanUntil: retired ? null : cleanUntil,
     calibrationDue,
-    schedule,
-    dirtyUntil,
-    deadline: due,
-    dues,
+    schedule: retired ? null : schedule,
+    dirtyUntil: retired ? null : dirtyUntil,
+    deadline: retired ? null : due,
+    dues: retired ? [] : dues,
     qualification: f.qual?.status ?? null,
     lastCleanEnd: f.last_clean_end,
     lastUseProductCode,
-    onlyProduct,
-    mediaFill,
+    onlyProduct: retired ? null : onlyProduct,
+    mediaFill: retired ? null : mediaFill,
     room,
     movedAt,
     reservation,

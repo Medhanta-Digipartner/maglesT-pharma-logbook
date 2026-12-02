@@ -99,7 +99,7 @@ export const STATE_NAME: Record<string, string> = {
   in_use: 'In use', in_change_over: 'Change over', sterile_expired: 'Sterile status expired', dirty: 'Dirty', dirty_expired: 'Dirty hold expired',
   cleaning_due: 'Cleaning overdue', pm_overdue: 'PM overdue', requalification_overdue: 'Requalification overdue', not_qualified: 'Not qualified',
   clean: 'Clean', clean_expired: 'Clean expired', out_of_service: 'Out of service', calibration_overdue: 'Calibration overdue',
-  calibration_failed: 'Calibration failed', not_calibrated: 'Not calibrated', available: 'Available',
+  calibration_failed: 'Calibration failed', not_calibrated: 'Not calibrated', available: 'Available', retired: 'Retired',
 };
 
 // What was missed, for the overdue record (LB-21).

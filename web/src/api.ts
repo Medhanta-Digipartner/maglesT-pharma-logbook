@@ -337,6 +337,8 @@ export const STATE_LABEL: Record<string, [string, string]> = {
   calibration_failed: ['Calibration failed', 'chip-bad'],
   not_calibrated: ['Not calibrated', 'chip-bad'],
   available: ['Available', 'chip-ok'],
+  // PL-08: not active in master data: not for use, nothing due (never dirty or due a cleaning).
+  retired: ['Retired', 'chip-off'],
 };
 
 // S9 (D-25): breakdown history, equipment details and history card.

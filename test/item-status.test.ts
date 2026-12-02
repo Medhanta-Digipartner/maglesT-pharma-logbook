@@ -95,6 +95,35 @@ describe('the Logbook publishes each item\'s status for TrueBatch (D-45)', () =>
     expect(await published(a.code)).toMatchObject({ fit_for_use: false, blockers: [RETIRED] });
   });
 
+  it('PL-08: a retired item is never listed as dirty or due a cleaning, and its own status says retired; an active dirty item still is', async () => {
+    const a = await item();
+    const r = await item();
+    for (const x of [a, r]) {
+      changeItem(t, x.code, { care: { ...t.master.items_.get(x.code)!.care, dirtyHoldHours: 1 } });
+      await cleanAndVerify(x.id);
+      const use = (await call(t.app, c.op1!, 'POST', `/api/equipment/${x.id}/entries`, { logbookType: 'equipment_use', activityStart: now(), productId: product,
+        batch: `TB-RT-${x.id}`, data: { stage: 'Compression' } })).json().id;
+      expect((await call(t.app, c.op1!, 'POST', `/api/entries/${use}/complete`, { activityEnd: now() })).statusCode).toBe(200);
+    }
+    changeItem(t, r.code, { active: false });
+    type St = { equipmentId: number; state: string; blockers: string[]; deadline: unknown; dirtyUntil: unknown; dues: unknown[] };
+    const list = (await call(t.app, c.op1!, 'GET', '/api/equipment/status')).json() as St[];
+    const toClean = list.filter((s) => ['dirty', 'dirty_expired', 'clean_expired', 'cleaning_due'].includes(s.state) || s.deadline).map((s) => s.equipmentId);
+    expect(toClean).toContain(a.id);
+    expect(toClean).not.toContain(r.id);
+    expect(list.find((s) => s.equipmentId === a.id)).toMatchObject({ state: 'dirty', deadline: { kind: 'dirty_hold' } });
+    const retired = { state: 'retired', blockers: [RETIRED], deadline: null, dirtyUntil: null, dues: [] };
+    expect(list.find((s) => s.equipmentId === r.id)).toMatchObject(retired);
+    expect((await call(t.app, c.op1!, 'GET', `/api/equipment/${r.id}/status`)).json()).toMatchObject(retired);
+    await tick();
+    expect(await published(r.code)).toMatchObject({ state: 'retired', fit_for_use: false, blockers: [RETIRED], clean_until: null });
+    expect(await published(a.code)).toMatchObject({ state: 'dirty', fit_for_use: false });
+    // The cleaning is still refused: the item is retired.
+    const clean = await call(t.app, c.op1!, 'POST', `/api/equipment/${r.id}/entries`, { logbookType: 'equipment_cleaning', activityStart: now(),
+      data: { cleaningType: 'major', checklist: {} }, signature: sig('op1') });
+    expect(clean.json().error).toBe('equipment_retired');
+  });
+
   it('D-67: only_product names the antibiotic last used until a verified product-changeover cleaning; null otherwise', async () => {
     const ab = await addProduct(t, 'FG-AB-IS', 'Antibiotic IS');
     t.master.products_.set('FG-AB-IS', { ...t.master.products_.get('FG-AB-IS')!, antibiotic: true });

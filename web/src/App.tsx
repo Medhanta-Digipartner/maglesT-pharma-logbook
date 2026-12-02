@@ -130,7 +130,7 @@ function PendingBanner({ onOpen }: { onOpen: (id: number) => void }) {
         const byId = new Map(items.filter((i) => i.active).map((i) => [i.id, i]));
         setRows(statuses.flatMap((s) => {
           const eq = byId.get(s.equipmentId);
-          if (!eq) return [];
+          if (!eq || s.state === 'retired') return [];
           const out = s.dues.filter((d) => d.overdue || d.soon).map((d) => ({ id: eq.id, overdue: d.overdue, sort: d.due,
             text: `${eq.code} · ${DUE_LABEL[d.kind]} ${d.overdue ? 'overdue since' : 'due'} ${plantDay(d.due)}` }));
           if (s.deadline?.overdue) out.push({ id: eq.id, overdue: true, sort: s.deadline.at.slice(0, 10),

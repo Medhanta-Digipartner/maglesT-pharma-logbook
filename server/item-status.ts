@@ -1,6 +1,6 @@
 import type { Sql, Tx } from './db.js';
 import { ConnectionOff } from './master.js';
-import { isInUse, statusOf, type EquipmentStatus, type StatusContext } from './status.js';
+import { isInUse, RETIRED, statusOf, type EquipmentStatus, type StatusContext } from './status.js';
 
 // D-45 (owner 15 Nov 2026): the status the Logbook works out is published for TrueBatch Tablets
 // (report.equipment_status_v1, migration 0023). TrueBatch reads it by master id before a machine or room is used in a
@@ -11,7 +11,7 @@ import { isInUse, statusOf, type EquipmentStatus, type StatusContext } from './s
 // answering (its uses would be missing); a use open in TrueBatch is published like a Logbook use (in_use_batch), and
 // after it ends the item is dirty (not fit) until a verified cleaning, as after a Logbook use.
 
-export const RETIRED = 'Not active in master data: not for use.';
+export { RETIRED };
 
 /** Writes these statuses; a row is replaced only by a newer check. */
 export async function saveStatuses(q: Sql | Tx, statuses: EquipmentStatus[], ctx: StatusContext): Promise<void> {
@@ -29,7 +29,7 @@ export async function saveStatuses(q: Sql | Tx, statuses: EquipmentStatus[], ctx
     order by e.equipment_id, e.activity_end desc nulls last`).map((r) => [r.id, r]));
   const rows = statuses.map((s) => {
     const blockers = s.blockers.filter((b) => !isInUse(b));
-    if (!ctx.care.get(s.equipmentId)?.active) blockers.unshift(RETIRED);
+    if (!ctx.care.get(s.equipmentId)?.active && !blockers.includes(RETIRED)) blockers.unshift(RETIRED);
     const c = cleaned.get(s.equipmentId);
     return {
       equipment_id: s.equipmentId, state: s.state, fit_for_use: blockers.length === 0, blockers, warnings: s.warnings,
