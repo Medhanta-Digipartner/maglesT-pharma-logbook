@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Exceptions, type Overdue } from '../components/Exceptions.js';
+import { Exceptions, OVERDUE_PAGE, type Overdue } from '../components/Exceptions.js';
 import { api, useOf, daysLeft, DEADLINE_LABEL, plantDay, plantTime, timeLeft, timeText, TYPE_LABEL, type Due, type Entry, type Equipment, type EquipmentStatus, type Me } from '../api.js';
 
 // Owner 2026-11-13 (D-41): the home dashboard.
@@ -361,7 +361,7 @@ export function Home({ me, onOpen }: { me: Me; onOpen: (equipmentId: number) => 
     const rest = [
       get<Compliance>('/api/dashboard/compliance').then(setCompliance).catch(() => setCompliance(null)),
       get<PendingData>('/api/dashboard/pending').then(setPending).catch(() => setPending(null)),
-      get<Overdue>('/api/overdue').then(setRaised).catch(() => setRaised(null)),
+      get<Overdue>(`/api/overdue?limit=${OVERDUE_PAGE}`).then(setRaised).catch(() => setRaised(null)),
     ];
     await Promise.all([main, ...rest]);
     setUpdated(new Date().toISOString());
@@ -414,7 +414,7 @@ export function Home({ me, onOpen }: { me: Me; onOpen: (equipmentId: number) => 
           <DueColumns items={items} onOpen={onOpen} />
           <StatusGraph items={items} onOpen={onOpen} />
           {/* D-80: missed limits are exceptions, closed here or sent to DIVE. */}
-          {raised && raised.events.length > 0 && <Exceptions data={raised} onOpen={onOpen} onChanged={() => void load()} />}
+          {raised && raised.total > 0 && <Exceptions data={raised} onOpen={onOpen} onChanged={() => void load()} />}
           <section className="dash-panel" aria-label="In use">
             <div className="panel-head"><h2>In use</h2><span className="pill">{inProgress.length}</span></div>
             {inProgress.length === 0 ? <p className="all-good"><span aria-hidden="true">✓</span> Nothing in use: no use, change over or repair in progress.</p> : (

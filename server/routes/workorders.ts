@@ -73,9 +73,14 @@ export function workOrderRoutes(app: FastifyInstance, sql: Sql) {
     return (id: number) => eq.get(id) ?? '';
   };
 
-  // The people who can be given a work order: the active people of this Logbook.
+  // The people who can be given a work order: LB-15 (fix round 3 Dec 2026) the active people of this Logbook who hold
+  // logbook.workorder.do, as core gave it at their last sign-on (or in a session now), not everyone who ever signed on.
   app.get('/api/workorders/people', { preHandler: requirePermission() }, async () =>
-    (await sql<{ id: number; name: string }[]>`select id::int, full_name as name from users where active order by full_name`));
+    (await sql<{ id: number; name: string }[]>`select u.id::int, u.full_name as name from users u
+      where u.active and (exists (select 1 from sessions s where s.user_id = u.id and ${DO} = any(s.permissions))
+        or coalesce((select a.new_value->'permissions' ? ${DO} from audit_log a
+          where a.object_type = 'user' and a.object_id = u.id::text and a.action = 'login' order by a.at desc, a.id desc limit 1), false))
+      order by u.full_name`));
 
   app.get<{ Querystring: { status?: string; equipmentId?: string; overdue?: string } }>('/api/workorders', { preHandler: requirePermission() }, async (req, reply) => {
     const status = req.query.status ? z.enum(STATUSES).safeParse(req.query.status) : null;

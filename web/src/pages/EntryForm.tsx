@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { api, ApiError, LEAK_UNITS, refusalLines, getSignProof, joinParts, plantDay, FAILURE_CATEGORIES, localInputValue, PERFORMER_SIGNS, TYPE_LABEL, VOICE_LANGUAGE_LABEL, type Entry, type Equipment, type Part, type BatchChoice, type Product, type Settings, type VoiceConfig, type VoiceDraft } from '../api.js';
+import { api, ApiError, pickable, LEAK_UNITS, refusalLines, getSignProof, joinParts, plantDay, FAILURE_CATEGORIES, localInputValue, PERFORMER_SIGNS, TYPE_LABEL, VOICE_LANGUAGE_LABEL, type Entry, type Equipment, type Me, type Part, type BatchChoice, type Product, type Settings, type VoiceConfig, type VoiceDraft } from '../api.js';
 import { TrainingLine } from '../components/TrainingLine.js';
+import type { WorkOrder } from './WorkOrders.js';
 import { VoiceButton } from '../components/VoiceNote.js';
 import { OUTCOME_LABEL, STAGE_LABEL } from '../fields.js';
 import { choices, FAILURE_CATEGORY_LABEL } from '../../../server/labels.js';
@@ -99,12 +100,23 @@ export function EntryForm({
   correcting,
   completing,
   preset,
+  me,
+  workOrder,
+  lastBatch = null,
+  lastEntry,
   dirtyUntil = null,
   voice,
   onDone,
   onCancel,
 }: {
   type: string;
+  // Pull, don't type (fix round 3 Dec 2026): who is signed in (a new breakdown is "reported by" them, LB-7), the work
+  // order of the breakdown being completed (LB-8), the batch that used the item last (LB-11), and the item's last entry
+  // of this type (a room's cleaning agent and lot, LB-7).
+  me?: Pick<Me, 'fullName'>;
+  workOrder?: Pick<WorkOrder, 'number' | 'status' | 'workDone' | 'parts'>;
+  lastBatch?: string | null;
+  lastEntry?: Pick<Entry, 'data'>;
   // Owner 2026-11-12: the activity chosen fixes some data, e.g. the maintenance kind (breakdown or preventive).
   preset?: Data;
   equipment: Equipment;
@@ -120,13 +132,28 @@ export function EntryForm({
   onCancel: () => void;
 }) {
   const source = correcting ?? completing;
-  const [data, setData] = useState<Data>(source ? { ...EMPTY[type], ...source.data } : { ...EMPTY[type], ...preset });
+  const [data, setData] = useState<Data>(() => source
+    ? { ...EMPTY[type], ...source.data, ...(completing ? fromWorkOrder(source.data, workOrder) : {}) }
+    : { ...EMPTY[type], ...preset, ...pulled(type, { ...EMPTY[type], ...preset }, { me, lastEntry, lastBatch }) });
   // A new breakdown defaults to now; one recorded before S9 has no occurrence time, and none is invented.
   const storedOccurred = { iso: source?.data.occurredAt, local: source?.data.occurredAt ? localInputValue(String(source.data.occurredAt)) : '' };
   const [occurredLocal, setOccurredLocal] = useState(source ? storedOccurred.local : localInputValue());
   // A new breakdown may be reported before the repair has ended.
   const [repairEnded, setRepairEnded] = useState(true);
-  const [start, setStart] = useState(localInputValue(source?.activityStart ?? new Date()));
+  const [start, setStartRaw] = useState(localInputValue(source?.activityStart ?? new Date()));
+  // LB-7: a new calibration's next due follows its date and the item's calibration interval (master data) until the
+  // person changes it.
+  const [nextDueTouched, setNextDueTouched] = useState(false);
+  const calEvery = equipment.calibrationFrequencyDays ?? null;
+  const setStart = (v: string) => {
+    setStartRaw(v);
+    if (type === 'calibration' && !correcting && !nextDueTouched && calEvery) setData((d) => ({ ...d, nextDue: addDays(v.slice(0, 10), calEvery) }));
+  };
+  useEffect(() => {
+    if (type === 'calibration' && !correcting && calEvery && !data.nextDue) setData((d) => ({ ...d, nextDue: addDays(start.slice(0, 10), calEvery) }));
+    // Once, when the form opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [initialEnd] = useState(localInputValue(correcting?.activityEnd ?? new Date()));
   const [end, setEnd] = useState(initialEnd);
   const [productId, setProductId] = useState<number | ''>(correcting?.productId ?? '');
@@ -154,8 +181,14 @@ export function EntryForm({
     api<{ from: string | null }>('GET', '/api/cycles-link').then((r) => setCyclesFrom(r.from)).catch(() => setCyclesFrom(null));
   }, [type]);
   const linkedBatches = batchList?.linked && !batchTyped ? batchList.batches : null;
-  const productLabels = products.filter((p) => p.active).map((p) => `${p.code} · ${p.name}`);
+  const productLabels = products.filter(pickable).map((p) => `${p.code} · ${p.name}`);
   const chosen = linkedBatches?.find((b) => b.batchNumber === batch) ?? null;
+  const typedListed = Boolean(batchList?.batches.some((b) => b.batchNumber.toLowerCase() === batch.trim().toLowerCase()));
+  // LB-11: a new change over comes from the batch that used the item last, when the batch records list it.
+  useEffect(() => {
+    if (type !== 'change_over' || correcting || !lastBatch || !batchList?.linked) return;
+    if (batchList.batches.some((b) => b.batchNumber === lastBatch && b.onThisItem)) setData((d) => (d.fromBatch ? d : { ...d, fromBatch: lastBatch }));
+  }, [batchList, lastBatch, type, correcting]);
   const [reason, setReason] = useState('');
   const [problems, setProblems] = useState<string[]>([]);
   // Voice-note drafts per field, with the text the field had before; signed on save (D-26).
@@ -223,6 +256,15 @@ export function EntryForm({
     if (type === 'equipment_use') Object.assign(body, { productId: productId || undefined, batch: batch || undefined });
     if (batchList?.linked && batchTyped && !completing) body.batchTyped = true;
     try {
+      // LB-2 (fix round 3 Dec 2026): the save is checked first, without a signature, so what is missing is said before
+      // the password window opens.
+      if (signs && !correcting) {
+        const checkBody = { ...body, check: true, ...(trainedTyped ? { trainedTyped: true } : {}),
+          ...(voiceDrafts.length ? { voiceNotes: voiceDrafts.map(([field, d]) => ({ id: d.id, field, finalText: String(data[field] ?? ''), shownHash: d.shownHash })) } : {}) };
+        if (completing) await api('POST', `/api/entries/${completing.id}/complete`, { activityEnd: body.activityEnd, data: body.data, lateReason: lateReason || undefined, check: true,
+          trainedTyped: checkBody.trainedTyped, voiceNotes: checkBody.voiceNotes });
+        else await api('POST', `/api/equipment/${equipment.id}/entries`, { ...checkBody, logbookType: type, lateReason: lateReason || undefined });
+      }
       // One password entry at core covers both signatures of this save (performed / corrected, voice note confirmed).
       const proof = signs || voiceDrafts.length
         ? await getSignProof([...(signs ? [correcting ? 'corrected' : 'performed'] : []), ...(voiceDrafts.length ? ['voice_confirmed'] : [])])
@@ -253,6 +295,8 @@ export function EntryForm({
         in_use: 'The equipment is in use.',
         forbidden: correcting ? 'Only the person who made this entry, or a supervisor, may correct it. QA reviews and verifies but does not correct.' : 'You may not make this entry.',
         invalid_request: 'Some information is missing or not valid:',
+        invalid_data: 'Some information is missing or not valid:',
+        training_confirmation_required: 'Confirm your training below:',
         voice_signature_required: 'Sign to confirm the voice-note text.',
         voice_confirmation_required: 'Confirm the voice-note text with your signature first.',
         voice_check_failed: 'The voice note cannot be confirmed:',
@@ -274,6 +318,12 @@ export function EntryForm({
           <label className="check"><input type="checkbox" checked={batchTyped} onChange={(e) => setBatchTyped(e.target.checked)} />
             Batch not in the list: type it by hand (the entry is marked "Typed by hand")</label>
         )}
+        {type === 'equipment_use' && batchList?.linked && batchTyped && batch.trim() && (
+          // LB-10: a typed batch is told at once whether the batch records list it.
+          <p className={typedListed ? 'error' : 'reason'} role="status">{typedListed
+            ? `Batch ${batch.trim()} is in the batch records: untick "type it by hand" and choose it from the list.`
+            : `Batch ${batch.trim()} is not in the batch records: it is saved as "Typed by hand", with the product you pick.`}</p>
+        )}
         {type === 'equipment_use' && linkedBatches && (
           <>
             <BatchSelect label="Batch (from the batch records)" value={batch} onChange={setBatch} batches={linkedBatches} inProductionOnly />
@@ -283,7 +333,9 @@ export function EntryForm({
         )}
         {type === 'change_over' && linkedBatches && (
           <>
-            <BatchSelect label="From batch" value={String(data.fromBatch ?? '')} onChange={(v) => set('fromBatch', v)} batches={linkedBatches} />
+            {/* LB-11: the batches that used this item or its room, newest first; the last one is picked already. */}
+            <BatchSelect label="From batch" value={String(data.fromBatch ?? '')} onChange={(v) => set('fromBatch', v)} usedOnly
+              batches={[...linkedBatches].sort((a, b) => (b.issuedAt ?? '').localeCompare(a.issuedAt ?? '') || b.batchNumber.localeCompare(a.batchNumber))} />
             <BatchSelect label="To batch" value={String(data.toBatch ?? '')} onChange={(v) => set('toBatch', v)} batches={linkedBatches} inProductionOnly />
           </>
         )}
@@ -304,17 +356,20 @@ export function EntryForm({
         )}
         {type === 'equipment_use' && batchList && (!batchList.linked || batchTyped) && (
           <>
-            <label>
+            <label htmlFor="entry-product">
               Product
-              <select value={productId} onChange={(e) => setProductId(e.target.value ? Number(e.target.value) : '')}>
+              <select id="entry-product" value={productId} onChange={(e) => setProductId(e.target.value ? Number(e.target.value) : '')}>
                 <option value="">Choose…</option>
-                {products.filter((p) => p.active || p.id === productId).map((p) => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}
+                {products.filter((p) => pickable(p) || p.id === productId).map((p) => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}
               </select>
             </label>
-            <label>Batch number<input value={batch} onChange={(e) => setBatch(e.target.value)} /></label>
+            <label htmlFor="entry-batch">Batch number<input id="entry-batch" value={batch} onChange={(e) => setBatch(e.target.value)} /></label>
           </>
         )}
 
+        {completing && workOrder && (workOrder.workDone || workOrder.parts.length > 0) && (
+          <p className="muted" role="status">Work done and parts filled from work order {workOrder.number} ({workOrder.status.replace('_', ' ')}).</p>
+        )}
         {type === 'maintenance' ? (
           <MaintenanceFields data={data} set={set} setData={setData} equipment={equipment} occurredLocal={occurredLocal} setOccurredLocal={setOccurredLocal}
             reportedLocked={Boolean(completing)} start={start} setStart={setStart} end={end} setEnd={setEnd} showEnd={showEnd}
@@ -337,7 +392,10 @@ export function EntryForm({
           </label>
         ))}
         {type === 'calibration' && (
-          <label>Next due<input type="date" value={String(data.nextDue ?? '').slice(0, 10)} onChange={(e) => set('nextDue', e.target.value)} /></label>
+          <>
+            <label htmlFor="entry-next-due">Next due<input id="entry-next-due" type="date" value={String(data.nextDue ?? '').slice(0, 10)} onChange={(e) => { setNextDueTouched(true); set('nextDue', e.target.value); }} /></label>
+            {calEvery && !correcting && <p className="muted">Filled from the calibration interval in master data: every {calEvery} days.</p>}
+          </>
         )}
         {type === 'requalification' && <RequalificationFields data={data} setData={setData} equipment={equipment} />}
         {type === 'steriliser_test' && data.test === 'leak' && (
@@ -619,10 +677,12 @@ function RequalificationFields({ data, setData, equipment }: { data: Data; setDa
 }
 
 // Owner 2026-11-12: a batch is chosen from the batch records; batches using this item come first.
-export function BatchSelect({ label, value, onChange, batches, inProductionOnly = false }: {
+export function BatchSelect({ label, value, onChange, batches, inProductionOnly = false, usedOnly = false }: {
   label: string; value: string; onChange: (v: string) => void; batches: BatchChoice[]; inProductionOnly?: boolean;
+  // LB-11: only the batches that used this item or its room (the batch a change over comes from).
+  usedOnly?: boolean;
 }) {
-  const shown = batches.filter((b) => !inProductionOnly || b.inProduction);
+  const shown = batches.filter((b) => (!inProductionOnly || b.inProduction) && (!usedOnly || b.onThisItem));
   const text = (b: BatchChoice) => joinParts([b.batchNumber, [b.productCode, b.strength].filter(Boolean).join(' '), b.status.replaceAll('_', ' ').toLowerCase()])
     + (b.productId === null ? ' (product not in master data)' : '');
   const group = (title: string, list: BatchChoice[]) => list.length > 0 && (
@@ -632,10 +692,44 @@ export function BatchSelect({ label, value, onChange, batches, inProductionOnly 
     <label>
       {label}
       <select value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="">{shown.length ? 'Choose the batch…' : 'No batch in production in the batch records'}</option>
+        <option value="">{shown.length ? 'Choose the batch…' : usedOnly ? 'No batch has used this item in the batch records' : 'No batch in production in the batch records'}</option>
         {group('Batches using this item', shown.filter((b) => b.onThisItem))}
         {group(inProductionOnly ? 'Other batches in production' : 'Other batches', shown.filter((b) => !b.onThisItem))}
       </select>
     </label>
   );
+}
+
+// LB-7: a plain day (YYYY-MM-DD) plus whole days.
+export function addDays(day: string, days: number): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return '';
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+// Pull, don't type (fix round 3 Dec 2026, LB-7): what a new entry starts with: a breakdown reported by the person signed in,
+// a room's cleaning agent and disinfectant lot as at its last cleaning (changed only when they change).
+export function pulled(type: string, data: Data, { me, lastEntry }: { me?: Pick<Me, 'fullName'>; lastEntry?: Pick<Entry, 'data'>; lastBatch?: string | null }): Data {
+  const out: Data = {};
+  if (type === 'maintenance' && data.kind === 'breakdown' && me && !data.reportedBy) out.reportedBy = me.fullName;
+  if (type === 'area_cleaning' && lastEntry) {
+    for (const k of ['agent', 'disinfectantLot']) if (!data[k] && lastEntry.data[k]) out[k] = lastEntry.data[k];
+    if (!data.sporicidal && lastEntry.data.sporicidal) out.sporicidal = lastEntry.data.sporicidal;
+  }
+  return out;
+}
+
+// LB-8: completing a repair takes the work done and the parts from the breakdown's work order (fields still empty only).
+export function fromWorkOrder(data: Data, wo?: Pick<WorkOrder, 'status' | 'workDone' | 'parts'>): Data {
+  if (!wo) return {};
+  const out: Data = {};
+  if (!String(data.workDone ?? '').trim() && wo.workDone) out.workDone = wo.workDone;
+  const parts = (data.parts ?? []) as Part[];
+  if (!parts.length && !data.partsNone) {
+    if (wo.parts.length) out.parts = wo.parts.map((p) => ({ name: p.name, partNumber: p.partNumber ?? '', quantity: String(p.quantity), lotSerial: '' }));
+    else if (wo.status === 'done' || wo.status === 'closed') out.partsNone = true;
+  }
+  if (!data.doneBy && (wo.status === 'done' || wo.status === 'closed')) out.doneBy = 'in_house';
+  return out;
 }

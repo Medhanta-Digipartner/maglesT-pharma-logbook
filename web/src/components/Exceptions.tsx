@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api, ApiError, plantTime } from '../api.js';
 import { SignDialog } from './SignDialog.js';
 
@@ -9,7 +9,9 @@ export interface Exception {
   decision: { kind: 'closed' | 'sent'; label: string; reason: string | null; by: string | null; at: string; signedBy: string | null } | null;
   deviation: { number: string; status: string } | null;
 }
-export interface Overdue { linked: boolean; mayDecide: boolean; events: Exception[] }
+// LB-4: the true counts and one page of the list (waiting first, oldest first; then the decided, newest first).
+export interface Overdue { linked: boolean; mayDecide: boolean; waiting: number; decided: number; total: number; offset: number; limit: number; events: Exception[] }
+export const OVERDUE_PAGE = 25;
 
 const DEV_STEP: Record<string, string> = { classification: 'awaiting QA classification', approval: 'awaiting approval', investigation: 'under investigation',
   closure: 'awaiting closure', closed: 'closed', rejected: 'rejected', cancelled: 'cancelled: not a deviation' };
@@ -27,7 +29,19 @@ export function Exceptions({ data, onOpen, onChanged }: { data: Overdue; onOpen:
   const [closing, setClosing] = useState<Exception | null>(null);
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
-  const waiting = data.events.filter((e) => !e.decision).length;
+  // LB-4, LB-17: the first page comes with Home; "Show more" adds the next pages (no cut at 200, no 30,000 px page).
+  const [more, setMore] = useState<Exception[]>([]);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setMore([]), [data]);
+  const events = [...data.events, ...more];
+  const waiting = data.waiting;
+  const showMore = async () => {
+    setBusy(true);
+    try {
+      const next = await api<Overdue>('GET', `/api/overdue?offset=${data.offset + events.length}&limit=${OVERDUE_PAGE}`);
+      setMore([...more, ...next.events]);
+    } catch (err) { setError((err as Error).message); } finally { setBusy(false); }
+  };
 
   const send = async (e: Exception) => {
     setError('');
@@ -41,12 +55,13 @@ export function Exceptions({ data, onOpen, onChanged }: { data: Overdue; onOpen:
 
   return (
     <section className="dash-panel" aria-label="Missed limits">
-      <div className="panel-head"><h2>Missed limits (exceptions)</h2>{waiting > 0 && <span className="pill bad">{waiting} waiting</span>}<span className="pill">{data.events.length}</span></div>
+      <div className="panel-head"><h2>Missed limits (exceptions)</h2>{waiting > 0 && <span className="pill bad">{waiting} waiting</span>}
+        <span className="pill" title="decided in the last 90 days">{data.decided} decided</span></div>
       <p className="muted small">Each missed limit is closed here (reason and e-signature) or sent to DIVE{data.mayDecide ? '' : ', by a person who may decide exceptions'}.</p>
       {error && <p className="error">{error}</p>}
       <table className="plain-table">
         <thead><tr><th>Item</th><th>Missed limit</th><th>Ran out</th><th>Decision</th></tr></thead>
-        <tbody>{data.events.map((e) => (
+        <tbody>{events.map((e) => (
           <tr key={e.id}>
             <td><button className="link" onClick={() => onOpen(e.equipmentId)}><strong>{e.code}</strong></button> {e.name}</td>
             <td>{e.label}</td><td>{plantTime(e.dueAt)}</td>
@@ -61,6 +76,8 @@ export function Exceptions({ data, onOpen, onChanged }: { data: Overdue; onOpen:
             </td>
           </tr>))}</tbody>
       </table>
+      <p className="show-more muted">Showing {events.length} of {data.total}.{' '}
+        {events.length < data.total && <button disabled={busy} onClick={() => void showMore()}>Show more ({Math.min(OVERDUE_PAGE, data.total - events.length)} of {data.total - events.length} more)</button>}</p>
       {closing && (
         <SignDialog meaning="closed" what={`Close the missed limit of ${closing.code} here, without a deviation: ${closing.title}`}
           onCancel={() => setClosing(null)}

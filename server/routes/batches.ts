@@ -30,8 +30,13 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
     if (!app.batches) return { linked: false, batches: [], notes: [] };
     const item = await logbookItem(sql, app.master, id);
     if (!item) return reply.code(404).send({ error: 'not_found' });
-    const [{ batches: list, down }, used, products] = await Promise.all([
-      app.batches.list(RECENT_DAYS), app.batches.usedOn([item.code, ...(item.room ? [item.room] : [])]), logbookProducts(sql, app.master)]);
+    // LB-11 (fix round 3 Dec 2026): "used on this item" counts the uses recorded in the Logbook too.
+    const [{ batches: list, down }, usedThere, usedHere, products] = await Promise.all([
+      app.batches.list(RECENT_DAYS), app.batches.usedOn([item.code, ...(item.room ? [item.room] : [])]),
+      sql<{ batch: string }[]>`select distinct batch from entries where equipment_id = ${id} and batch is not null
+        union select distinct data->>'toBatch' from entries where equipment_id = ${id} and logbook_type = 'change_over' and coalesce(data->>'toBatch', '') <> ''`,
+      logbookProducts(sql, app.master)]);
+    const used = new Set([...usedThere, ...usedHere.map((r) => r.batch)]);
     const byCode = new Map(products.filter((p) => p.active).map((p) => [p.code, p]));
     const batches: BatchChoice[] = list.map((b) => ({ ...b, productId: byCode.get(b.productCode)?.id ?? null,
       productName: byCode.get(b.productCode)?.name ?? null, onThisItem: used.has(b.batchNumber) }))

@@ -7,7 +7,7 @@ import { CyclesOff, cycleLines, cyclesOffHistoryNote, type SterileCycle, type St
 import { needsCalibrationOf, logbookItem, logbookItems, type Master } from '../master.js';
 import { parseId, requirePermission } from '../auth.js';
 import { changeLines, entryLines } from '../changes.js';
-import { FAILURE_CATEGORY_LABEL, ITEM_ACTION_LABEL, STATE_NAME, TYPE_LABEL } from '../labels.js';
+import { FAILURE_CATEGORY_LABEL, ITEM_ACTION_LABEL, MEANING_LABEL, STATE_NAME, TYPE_LABEL } from '../labels.js';
 import { canonical } from '../signatures.js';
 import { SOPS_OFF, pullSops, sopRefsOf } from '../sops.js';
 import { holdEnds, PLANT_TZ, plantDay, statusOf, type StatusContext } from '../status.js';
@@ -17,6 +17,7 @@ import {
 } from '../breakdowns.js';
 import { present, type EntryRow } from './entries.js';
 import { exceptionsOf, type Exception } from './overdue.js';
+import type { Deviations } from '../overdue.js';
 import { csvText, plant, sendCopy, tablesPdf, voiceNoteText, type PdfTable } from './exports.js';
 import { periodVersions, plantRange, reviewsFor } from './review.js';
 
@@ -62,7 +63,7 @@ type Event =
   // D-78: a sterilisation cycle recorded in TrueBatch Injectables for one of its batches, read only.
   | { kind: 'cycle'; at: Date; cycle: SterileCycle & { lines: string[] } }
   // D-80: a missed limit (exception) of the item, with its decision: closed here (reason, signature) or sent to Deviations.
-  | { kind: 'exception'; at: Date; exception: Exception };
+  | { kind: 'exception'; at: Date; exception: Exception & { deviation: { number: string; status: string } | null } };
 
 /** D-72: what a TrueBatch product that does not answer leaves out of the history card. */
 export const usesOffHistoryNote = (source: string) => `Connection to ${source} is off: its uses of this item are not shown.`;
@@ -108,7 +109,7 @@ async function cycleHistory(sql: Sql, cycles: SterileCycles | null, id: number, 
 // The life history of one item: every entry version, QA reviews and master-data changes, oldest first; D-72: with the
 // uses recorded in the TrueBatch products (shown with the equipment uses).
 async function history(sql: Sql, master: Master, id: number, fromDay: string, toDay: string, types: Set<string> | null,
-  uses: TrueBatchUses[] = [], batches: BatchRecords | null = null, cycles: SterileCycles | null = null) {
+  uses: TrueBatchUses[] = [], batches: BatchRecords | null = null, cycles: SterileCycles | null = null, deviations: Deviations | null = null) {
   const { from, to } = await plantRange(sql, fromDay, toDay);
   const versions: EntryRow[] = (await periodVersions(sql, id, from, to))
     // "breakdown" picks the breakdown entries out of the maintenance logbook (S12).
@@ -140,7 +141,7 @@ async function history(sql: Sql, master: Master, id: number, fromDay: string, to
     }
   }
   if (!types || types.has('exception')) {
-    for (const x of await exceptionsOf(sql, id, from, to)) events.push({ kind: 'exception', at: x.dueAt, exception: x });
+    for (const x of await exceptionsOf(sql, id, from, to, deviations)) events.push({ kind: 'exception', at: x.dueAt, exception: x });
   }
   const notes: string[] = [];
   if (!types || types.has('equipment_use')) {
@@ -172,7 +173,8 @@ async function card(sql: Sql, master: Master, id: number, ctx: StatusContext) {
 
 // D-71: with the signer's training check, when the settings named a training.
 const sigText = (e: { signatures: { meaning: string; printedName: string; signedAt: Date | string; valid: boolean; training?: string }[] }) =>
-  e.signatures.map((s) => `${s.meaning}: ${s.printedName}, ${plant(s.signedAt)}${s.valid ? '' : ' [INVALID]'}${s.training ? ` (${s.training})` : ''}`).join('; ');
+  // LB-16 (fix round 3 Dec 2026): the meaning in words, as on the screen ("Performed", "Verified").
+  e.signatures.map((s) => `${MEANING_LABEL[s.meaning] ?? s.meaning}: ${s.printedName}, ${plant(s.signedAt)}${s.valid ? '' : ' [INVALID]'}${s.training ? ` (${s.training})` : ''}`).join('; ');
 
 function eventRow(ev: Event): { at: Date; kind: string; type: string; what: string; detail: string; who: string; signatures: string; breakdown: string; highlight: boolean; grey: boolean } {
   if (ev.kind === 'entry') {
@@ -192,7 +194,7 @@ function eventRow(ev: Event): { at: Date; kind: string; type: string; what: stri
   }
   if (ev.kind === 'review') {
     const r = ev.review;
-    return { at: ev.at, kind: 'review', type: 'QA review', what: `QA review ${plant(r.periodFrom)} to ${plant(r.periodTo)}${r.superseded ? ' (superseded)' : ''}`, detail: '', who: r.reviewedBy ?? '', signatures: `reviewed: ${r.reviewedBy ?? ''}, ${plant(r.reviewedAt)}${r.valid ? '' : ' [INVALID]'}`, breakdown: '', highlight: false, grey: false };
+    return { at: ev.at, kind: 'review', type: 'QA review', what: `QA review ${plant(r.periodFrom)} to ${plant(r.periodTo)}${r.superseded ? ' (superseded)' : ''}`, detail: '', who: r.reviewedBy ?? '', signatures: `${MEANING_LABEL.reviewed}: ${r.reviewedBy ?? ''}, ${plant(r.reviewedAt)}${r.valid ? '' : ' [INVALID]'}`, breakdown: '', highlight: false, grey: false };
   }
   if (ev.kind === 'truebatch') {
     const u = ev.use;
@@ -211,8 +213,9 @@ function eventRow(ev: Event): { at: Date; kind: string; type: string; what: stri
     const x = ev.exception;
     const d = x.decision;
     return { at: ev.at, kind: 'exception', type: 'Missed limit (exception)', what: `${x.label}: ${x.title}`,
-      detail: [d ? `${d.label} ${d.by ? `by ${d.by}` : 'automatically'}, ${plant(d.at)}` : 'Waiting for a decision: close it here or send it to DIVE', d?.reason ? `Reason: ${d.reason}` : ''].filter(Boolean).join('\n'),
-      who: d?.by ?? 'LEAD (automatic)', signatures: d?.signedBy && d.at ? `closed: ${d.signedBy}, ${plant(d.at)}` : '', breakdown: '', highlight: !d, grey: false };
+      detail: [d ? `${d.label} ${d.by ? `by ${d.by}` : 'automatically'}, ${plant(d.at)}` : 'Waiting for a decision: close it here or send it to DIVE',
+        d?.kind === 'sent' ? (x.deviation ? `Deviation ${x.deviation.number}` : 'Deviation number: not filed in DIVE yet') : '', d?.reason ? `Reason: ${d.reason}` : ''].filter(Boolean).join('\n'),
+      who: d?.by ?? 'LEAD (automatic)', signatures: d?.signedBy && d.at ? `${MEANING_LABEL.closed}: ${d.signedBy}, ${plant(d.at)}` : '', breakdown: '', highlight: !d, grey: false };
   }
   return { at: ev.at, kind: 'master data', type: 'Master data', what: ITEM_ACTION_LABEL[ev.action] ?? ev.action, detail: [ev.reason ? `Reason: ${ev.reason}` : '', ...ev.lines].filter(Boolean).join('\n'), who: ev.actor ?? 'system', signatures: '', breakdown: '', highlight: false, grey: false };
 }
@@ -307,7 +310,7 @@ export function historyRoutes(app: FastifyInstance, sql: Sql) {
     const head = await card(sql, app.master, id, await app.statusContext());
     if (!head) return reply.code(404).send({ error: 'not_found' });
     const types = q.data.types ? new Set(q.data.types.split(',').filter(Boolean)) : null;
-    return { ...head, ...(await history(sql, app.master, id, q.data.fromDay, q.data.toDay, types, app.trueBatchUses, app.batches, app.cycles)) };
+    return { ...head, ...(await history(sql, app.master, id, q.data.fromDay, q.data.toDay, types, app.trueBatchUses, app.batches, app.cycles, app.deviations)) };
   });
 
   app.get<{ Params: { format: string }; Querystring: Record<string, string> }>('/api/export/history.:format', anyUser, async (req, reply) => {
@@ -318,7 +321,7 @@ export function historyRoutes(app: FastifyInstance, sql: Sql) {
     const head = await card(sql, app.master, id, await app.statusContext());
     if (!head) return reply.code(404).send({ error: 'not_found' });
     const types = q.data.types ? new Set(q.data.types.split(',').filter(Boolean)) : null;
-    const { events, notes } = await history(sql, app.master, id, q.data.fromDay, q.data.toDay, types, app.trueBatchUses, app.batches, app.cycles);
+    const { events, notes } = await history(sql, app.master, id, q.data.fromDay, q.data.toDay, types, app.trueBatchUses, app.batches, app.cycles, app.deviations);
     if (events.length > MAX_ROWS) return reply.code(413).send({ error: 'too_large', message: 'Choose a shorter period.' });
     const rows = events.map(eventRow);
     const eq = head.equipment as { code: string; name: string; kind: string; location: string; make: string | null; model: string | null; serial: string | null };

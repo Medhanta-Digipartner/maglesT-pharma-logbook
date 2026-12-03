@@ -55,7 +55,7 @@ const cycles = tiLink ? sqlCycles(tiLink.q, 'report', tiLink.provider.name) : nu
 const trueBatchUses = lims ? [...tbUses, sqlLabUses(lims)] : tbUses;
 const master = sqlMaster(md);
 const qualification = qual ? sqlQualification(qual) : null;
-const app = await buildApp({ sql, signOn, proofKey, master, qualification, deviations: dv ? sqlDeviations(dv) : null, batches, trueBatchUses, cycles, training: rec ? sqlTraining(rec) : null, sops: qms ? sqlSops(qms) : null, logger: true, cookieSecure: config.COOKIE_SECURE, speech, advisor, publicBaseUrl: publicBaseUrl(config) });
+const app = await buildApp({ sql, signOn, proofKey, master, qualification, deviations: dv ? sqlDeviations(dv) : null, batches, trueBatchUses, cycles, training: rec ? sqlTraining(rec) : null, sops: qms ? sqlSops(qms) : null, logger: true, cookieSecure: config.COOKIE_SECURE, speech, advisor, publicBaseUrl: publicBaseUrl(config), statusCacheMs: 15_000 });
 
 await app.listen({ port: config.PORT, host: config.HOST });
 const stopIntegrity = scheduleIntegrityCheck(sql, (msg) => app.log.info(msg));

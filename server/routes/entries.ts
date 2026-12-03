@@ -9,10 +9,11 @@ import { CyclesOff, batchWords } from '../cycles.js';
 import { parseId, requirePermission, type SessionUser } from '../auth.js';
 import { LOGBOOK_TYPES, typeByKey, type LogbookSettings } from '../logbook-types.js';
 import { DATA_SCHEMAS, REPORTED_FIELDS, checkData, correctCodes, mayCorrect, mayRecord, recordCode, performerSigns, verificationNeeded, type EntryContext, type EquipmentInfo } from '../entries.js';
-import { logbookItem, logbookProducts, type LogbookItem, type Master } from '../master.js';
+import { logbookItem, logbookProducts, retiredRoute, type LogbookItem, type Master } from '../master.js';
+import { ENTRY_FIELD_LABEL } from '../labels.js';
 import { SignError, authenticateSigner, contentHash, proofOnly, sign, signBody } from '../signatures.js';
 import { settingsInForce } from './settings.js';
-import { allStatuses, antibioticBlocker, plantTime, reservationText, statusOf, type EquipmentStatus } from '../status.js';
+import { antibioticBlocker, plantTime, reservationText, statusOf, type EquipmentStatus } from '../status.js';
 import { VoiceError, confirmVoiceNotes, unsignedDrafts, voiceNotesFor, type VoiceUse } from '../voice.js';
 import { recordTraining, skillName, trainingNeeded, trainingState, type TrainingResult } from '../training.js';
 
@@ -30,8 +31,12 @@ const voiceFields = {
 const trainedTyped = z.boolean().default(false);
 const verifyBody = signBody.extend({ trainedTyped });
 
+// LB-2, LB-9 (fix round 3 Dec 2026): `check` runs every rule of the save without a signature and writes nothing, so the
+// screen tells what is missing before the password window opens.
+const check = z.boolean().default(false);
 const createBody = z.object({
   logbookType: z.string(),
+  check,
   activityStart: z.coerce.date(),
   activityEnd: z.coerce.date().optional(),
   productId: z.number().int().positive().optional(),
@@ -49,6 +54,7 @@ const createBody = z.object({
 // performer's signature.
 const completeBody = z.object({
   activityEnd: z.coerce.date(),
+  check,
   lateReason: z.string().trim().max(500).optional(),
   // D-49: why a use ends (data field endReason).
   endReason: z.string().trim().max(500).optional(),
@@ -213,7 +219,7 @@ async function linkedBatch(tx: Tx, app: FastifyInstance, n: string, o: { typed: 
   if (!o.typed) {
     throw new EntryError(400, 'check_failed', [`Batch ${n} is not in the batch records (${app.batches!.source}): choose it from the list or type it by hand.`, ...notes]);
   }
-  const products = (await logbookProducts(tx, app.master)).filter((p) => p.active);
+  const products = (await logbookProducts(tx, app.master)).filter((p) => p.active && !retiredRoute(p.name));
   const p = products.find((x) => (o.product.id ? x.id === o.product.id : `${x.code} · ${x.name}` === o.product.label));
   if (!p) throw new EntryError(400, 'check_failed', [`Pick the product of batch ${n} from master data.`]);
   return { productId: p.id, productLabel: `${p.code} · ${p.name}`, typed: down.length ? `${down.join(', ')} not reachable` : 'not in the linked batch records' };
@@ -370,9 +376,21 @@ async function loadEquipment(tx: Tx, id: number): Promise<EquipmentInfo> {
   return eq;
 }
 
+// LB-2 (fix round 3 Dec 2026): a refused field in plain words, by its label on the form, never the raw rule.
+export function plainProblems(raw: Record<string, unknown>, issues: z.ZodIssue[]): string[] {
+  return [...new Set(issues.map((i) => {
+    const key = String(i.path[0] ?? '');
+    const label = ENTRY_FIELD_LABEL[key] ?? key.replace(/([a-z])([A-Z])/g, (_m, a: string, b: string) => `${a} ${b.toLowerCase()}`).replace(/^\w/, (c) => c.toUpperCase());
+    const v = raw[key];
+    if (!key) return 'Some information is missing or not valid.';
+    if (v === undefined || v === null || (typeof v === 'string' && !v.trim())) return `Fill ${label}.`;
+    return key === 'nextDue' ? `${label}: give a real date.` : `${label}: not valid.`;
+  }))];
+}
+
 function validate(type: string, raw: Record<string, unknown>, settings: LogbookSettings, eq: EquipmentInfo, start: Date, ctx: EntryContext) {
   const parsed = DATA_SCHEMAS[type]!.safeParse(raw);
-  if (!parsed.success) throw new EntryError(400, 'invalid_data', parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`));
+  if (!parsed.success) throw new EntryError(400, 'invalid_data', plainProblems(raw, parsed.error.issues));
   const data = parsed.data as Record<string, unknown>;
   const problems = checkData(type, data, settings, eq, start, ctx);
   if (problems.length) throw new EntryError(400, 'check_failed', problems);
@@ -423,11 +441,11 @@ export function entryRoutes(app: FastifyInstance, sql: Sql) {
       if (!type || !DATA_SCHEMAS[b.logbookType]) throw new EntryError(400, 'type_not_available');
       if (!mayRecord(b.logbookType, user.permissions)) throw new EntryError(403, 'forbidden');
       const signs = performerSigns(b.logbookType);
-      if (signs && !b.signature) throw new EntryError(400, 'signature_required');
+      if (signs && !b.signature && !b.check) throw new EntryError(400, 'signature_required');
       // Check the signing proofs first, in their own transaction, so a refused one is always audited (LB-20).
-      const signer = signs ? await authenticateSigner(sql, app.proofKey, user, b.signature!,
+      const signer = signs && !b.check ? await authenticateSigner(sql, app.proofKey, user, b.signature!,
         { objectType: 'entry', objectId: 0, meaning: 'performed', needs: [recordCode(b.logbookType)!] }) : null;
-      const voice = await voiceSigner(sql, app.proofKey, user, b);
+      const voice = b.check ? null : await voiceSigner(sql, app.proofKey, user, b);
 
       const created = await sql.begin(async (tx) => {
         const eq = await loadEquipment(tx, equipmentId);
@@ -438,7 +456,7 @@ export function entryRoutes(app: FastifyInstance, sql: Sql) {
         if (!type.appliesTo.includes(eq.kind)) throw new EntryError(400, 'type_not_for_equipment');
         if (type.sterile && !eq.sterile) throw new EntryError(400, 'type_not_for_equipment');
         const { id: settingsId, settings } = await settingsFor(tx, b.logbookType);
-        const trained = signer ? await trainedSigner(tx, app, user, b.logbookType, settings, b.trainedTyped) : null;
+        const trained = signs ? await trainedSigner(tx, app, user, b.logbookType, settings, b.trainedTyped) : null;
         const isUse = b.logbookType === 'equipment_use';
         // LB-05–07: a new use is refused unless the item is fit; the reasons are shown to the user.
         // The equipment row is locked, so the status cannot change before this entry commits.
@@ -465,7 +483,8 @@ export function entryRoutes(app: FastifyInstance, sql: Sql) {
         const flags: Record<string, string> = {};
         const typedLines: string[] = [];
         if (app.batches && isUse) {
-          if (!b.batch) throw new EntryError(400, 'check_failed', ['Choose the batch from the batch records, or type it by hand.']);
+          // LB-10: with "type it by hand" ticked the box to fill is the batch number.
+          if (!b.batch) throw new EntryError(400, 'check_failed', [b.batchTyped ? 'Type the batch number.' : 'Choose the batch from the batch records, or type it by hand.']);
           const got = await linkedBatch(tx, app, b.batch, { typed: b.batchTyped, mustRun: true, product: { id: b.productId } });
           b.productId = got.productId;
           if (got.typed) typedLines.push(`Batch ${b.batch}: ${got.typed}`);
@@ -529,6 +548,7 @@ export function entryRoutes(app: FastifyInstance, sql: Sql) {
         Object.assign(data, await notForBatch(app, b.logbookType, b.batch, data));
         await checkCycleId(tx, b.logbookType, equipmentId, data, null);
         await guardVoice(tx, user, equipmentId, b.logbookType, data, b.voiceNotes);
+        if (b.check) return null;
         const row = await insertVersion(tx, app.master, {
           equipment_id: equipmentId, logbook_type: b.logbookType, settings_id: settingsId, version: 1, supersedes: null,
           change: 'created', activity_start: b.activityStart, activity_end: end, product_id: b.productId ?? null,
@@ -542,6 +562,7 @@ export function entryRoutes(app: FastifyInstance, sql: Sql) {
         if (voice) await confirmVoiceNotes(tx, voice, row.id, equipmentId, b.logbookType, data, b.voiceNotes);
         return row;
       });
+      if (!created) return { ok: true };
       return reply.code(201).send({ id: created.id, entryId: created.entry_id, late: created.late });
     } catch (e) {
       return send(reply, e);
@@ -564,12 +585,16 @@ export function entryRoutes(app: FastifyInstance, sql: Sql) {
       if (!isOpenable(peek.logbook_type, peek.data) || peek.activity_end || peek.replaced) throw new EntryError(409, 'not_open');
       if (!mayRecord(peek.logbook_type, user.permissions)) throw new EntryError(403, 'forbidden');
       const repair = peek.logbook_type === 'maintenance';
-      if (repair && (!b.signature || !b.data)) throw new EntryError(400, 'signature_required');
+      // LB-1 (fix round 3 Dec 2026): ending a change over is signed "Performed" too, so the ended record carries the
+      // performer's signature as a completed repair does.
+      const signs = repair || peek.logbook_type === 'change_over';
+      if (repair && !b.data) throw new EntryError(400, 'signature_required');
+      if (signs && !b.signature && !b.check) throw new EntryError(400, 'signature_required');
       if (!repair && b.voiceNotes.length) throw new EntryError(400, 'check_failed', ['Ending a use takes no voice note.']);
       if (b.endReason && peek.logbook_type !== 'equipment_use') throw new EntryError(400, 'check_failed', ['Only a use ends with a reason.']);
-      const signer = repair ? await authenticateSigner(sql, app.proofKey, user, b.signature!,
+      const signer = signs && !b.check ? await authenticateSigner(sql, app.proofKey, user, b.signature!,
         { objectType: 'entry', objectId: id, meaning: 'performed', needs: [recordCode(peek.logbook_type)!] }) : null;
-      const voice = await voiceSigner(sql, app.proofKey, user, b);
+      const voice = b.check ? null : await voiceSigner(sql, app.proofKey, user, b);
       const row = await sql.begin(async (tx) => {
         const prev = await latestVersion(tx, id);
         if (!isOpenable(prev.logbook_type, prev.data) || prev.activity_end || prev.logbook_type !== peek!.logbook_type) throw new EntryError(409, 'not_open');
@@ -583,6 +608,10 @@ export function entryRoutes(app: FastifyInstance, sql: Sql) {
           throw new EntryError(400, 'end_reason_required', [`Batch ${prev.batch} is from the batch records of ${from}: give the reason the use ends.`]);
         }
         if (b.endReason) data = { ...data, endReason: b.endReason };
+        if (signs && !repair) {
+          const [s] = await tx<{ settings: LogbookSettings }[]>`select settings from logbook_settings where id = ${prev.settings_id}`;
+          trained = await trainedSigner(tx, app, user, prev.logbook_type, s!.settings, b.trainedTyped);
+        }
         if (repair) {
           const eq = await loadEquipment(tx, prev.equipment_id);
           const [s] = await tx<{ settings: LogbookSettings }[]>`select settings from logbook_settings where id = ${prev.settings_id}`;
@@ -593,6 +622,7 @@ export function entryRoutes(app: FastifyInstance, sql: Sql) {
           if (changed.length) throw new EntryError(400, 'check_failed', [`Completing the repair cannot change what was reported (${changed.join(', ')}): use Correct.`]);
           await guardVoice(tx, user, prev.equipment_id, prev.logbook_type, data, b.voiceNotes);
         }
+        if (b.check) return null;
         const next = await insertVersion(tx, app.master, {
           ...prev, entry_id: prev.entry_id, version: prev.version + 1, supersedes: prev.id, change: 'completed',
           activity_end: b.activityEnd, data, late: prev.late || late,
@@ -606,7 +636,7 @@ export function entryRoutes(app: FastifyInstance, sql: Sql) {
         if (voice) await confirmVoiceNotes(tx, voice, next.id, prev.equipment_id, prev.logbook_type, data, b.voiceNotes);
         return next;
       });
-      return { id: row.id };
+      return row ? { id: row.id } : { ok: true };
     } catch (e) {
       return send(reply, e);
     }
@@ -744,25 +774,39 @@ export function entryRoutes(app: FastifyInstance, sql: Sql) {
 
   // LB-06: QA returns equipment to service after a breakdown, with a "Released" e-signature on
   // the verified breakdown entry (SchM 18.4.3; Annex 1 5.6).
-  app.post<{ Params: { id: string } }>('/api/entries/:id/release', { preHandler: requirePermission('logbook.breakdown.release') }, async (req, reply) => {
+  // LB-9 (fix round 3 Dec 2026): what stops a release, checked before the password window (?check=1, and before the
+  // signing proof) and again under the lock.
+  const releaseProblems = async (tx: Sql | Tx, row: EntryRow, userId: number) => {
+    if (row.logbook_type !== 'maintenance' || row.data.kind !== 'breakdown') throw new EntryError(409, 'not_a_breakdown');
+    const [verified] = await tx`select 1 from signatures where object_type = 'entry' and object_id = ${row.id} and meaning = 'verified'`;
+    if (!verified) throw new EntryError(409, 'not_verified', ['The breakdown entry must be verified before release.']);
+    // MED-10: nobody releases their own repair or verification: not who entered or changed it, nor its verifier.
+    const people = await tx<{ entered_by: number }[]>`select distinct entered_by::int from entries where entry_id = ${row.entry_id}
+      union select user_id::int from signatures where object_type = 'entry' and object_id = ${row.id} and meaning = 'verified'`;
+    if (people.some((p) => p.entered_by === userId)) throw new EntryError(403, 'own_entry', ['You cannot release a breakdown you entered, changed or verified.']);
+    // A work order raised from this breakdown must be closed first.
+    const [wo] = await tx<{ number: string }[]>`select number from work_orders where entry_id = ${row.entry_id} and status <> 'closed'`;
+    if (wo) throw new EntryError(409, 'work_order_open', [`Work order ${wo.number} of this breakdown is not closed yet: close it first.`]);
+  };
+
+  // LB-06: QA returns equipment to service after a breakdown, with a "Released" e-signature on
+  // the verified breakdown entry (SchM 18.4.3; Annex 1 5.6).
+  app.post<{ Params: { id: string }; Querystring: { check?: string } }>('/api/entries/:id/release', { preHandler: requirePermission('logbook.breakdown.release') }, async (req, reply) => {
     const id = parseId(req.params.id);
+    const checkOnly = req.query.check === '1';
     const body = signBody.safeParse(req.body);
-    if (id === null || !body.success) return invalid(reply, body.error?.issues);
+    if (id === null || (!checkOnly && !body.success)) return invalid(reply, body.error?.issues);
     try {
-      const signer = await authenticateSigner(sql, app.proofKey, req.user!, body.data, { objectType: 'entry', objectId: id, meaning: 'released', needs: ['logbook.breakdown.release'] });
+      const [peek] = await sql.unsafe<EntryRow[]>(`select ${ENTRY_COLS} from entries e where id = $1 and not exists (select 1 from entries x where x.supersedes = e.id)`, [id]);
+      if (!peek) throw new EntryError(409, 'not_latest_version', ['This version has been replaced; open the latest version.']);
+      await releaseProblems(sql, peek, req.user!.id);
+      if (checkOnly || !body.data) return { ok: true };
+      const credentials = body.data;
+      const signer = await authenticateSigner(sql, app.proofKey, req.user!, credentials, { objectType: 'entry', objectId: id, meaning: 'released', needs: ['logbook.breakdown.release'] });
       await sql.begin(async (tx) => {
         const row = await latestVersion(tx, id);
-        if (row.logbook_type !== 'maintenance' || row.data.kind !== 'breakdown') throw new EntryError(409, 'not_a_breakdown');
-        const [verified] = await tx`select 1 from signatures where object_type = 'entry' and object_id = ${row.id} and meaning = 'verified'`;
-        if (!verified) throw new EntryError(409, 'not_verified', ['The breakdown entry must be verified before release.']);
-        // MED-10: nobody releases their own repair or verification: not who entered or changed it, nor its verifier.
-        const people = await tx<{ entered_by: number }[]>`select distinct entered_by::int from entries where entry_id = ${row.entry_id}
-          union select user_id::int from signatures where object_type = 'entry' and object_id = ${row.id} and meaning = 'verified'`;
-        if (people.some((p) => p.entered_by === req.user!.id)) throw new EntryError(403, 'own_entry', ['You cannot release a breakdown you entered, changed or verified.']);
-        // A work order raised from this breakdown must be closed first.
-        const [wo] = await tx<{ number: string }[]>`select number from work_orders where entry_id = ${row.entry_id} and status <> 'closed'`;
-        if (wo) throw new EntryError(409, 'work_order_open', [`Work order ${wo.number} of this breakdown is not closed yet: close it first.`]);
-        await sign(tx, { signer, objectType: 'entry', objectId: row.id, meaning: 'released', content: entryContent(row), shownHash: body.data.contentHash });
+        await releaseProblems(tx, row, req.user!.id);
+        await sign(tx, { signer, objectType: 'entry', objectId: row.id, meaning: 'released', content: entryContent(row), shownHash: credentials.contentHash });
       });
       return { ok: true };
     } catch (e) {
@@ -771,7 +815,7 @@ export function entryRoutes(app: FastifyInstance, sql: Sql) {
   });
 
   // Status of every item (home screen, tiles) and of one item (logbook page).
-  app.get('/api/equipment/status', anyUser, async () => allStatuses(sql, await app.statusContext()));
+  app.get('/api/equipment/status', anyUser, async () => app.allStatuses());
   app.get<{ Params: { id: string } }>('/api/equipment/:id/status', anyUser, async (req, reply) => {
     const id = parseId(req.params.id);
     if (id === null) return reply.code(400).send({ error: 'invalid_request' });

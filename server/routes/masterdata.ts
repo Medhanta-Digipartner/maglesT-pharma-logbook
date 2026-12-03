@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Sql } from '../db.js';
 import { audit } from '../audit.js';
 import { parseId, requirePermission } from '../auth.js';
-import { addToLogbook, needsCalibrationOf, logbookItem, logbookItems, logbookProducts, type LogbookItem, type MasterItem } from '../master.js';
+import { addToLogbook, needsCalibrationOf, logbookItem, logbookItems, logbookProducts, retiredRoute, type LogbookItem, type MasterItem } from '../master.js';
 import { classify } from '../../shared/taxonomy.js';
 
 const siteBody = z.object({ name: z.string().trim().min(1).max(120), code: z.string().trim().min(1).max(20), reason: z.string().trim().min(1).max(500) });
@@ -149,6 +149,8 @@ export function masterDataRoutes(app: FastifyInstance, sql: Sql) {
     return view({ ...item, ...updated });
   });
 
+  // LB-14 (fix round 3 Dec 2026): products of the retired Batchwright demo route (D-68) stay in master data and in the
+  // records made with them, but are not offered in pick lists (`pickable` false).
   app.get('/api/products', anyUser, async () =>
-    (await logbookProducts(sql, app.master)).map((p) => ({ id: p.id, itemId: p.itemId, code: p.code, name: p.name, active: p.active })));
+    (await logbookProducts(sql, app.master)).map((p) => ({ id: p.id, itemId: p.itemId, code: p.code, name: p.name, active: p.active, pickable: p.active && !retiredRoute(p.name) })));
 }

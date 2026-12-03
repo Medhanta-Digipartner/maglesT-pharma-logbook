@@ -4,7 +4,7 @@ import type { Sql } from '../db.js';
 import { audit } from '../audit.js';
 import { parseId, requirePermission } from '../auth.js';
 import { authenticateSigner, contentHash, sign, signBody, SignError } from '../signatures.js';
-import { DECISION_LABEL, exceptionContent, OVERDUE_LABEL, SOURCE_PREFIX, type Decision, type ExceptionRow } from '../overdue.js';
+import { DECISION_LABEL, exceptionContent, OVERDUE_LABEL, SOURCE_PREFIX, type Decision, type Deviations, type ExceptionRow } from '../overdue.js';
 
 // Owner 2026-11-12 (D-37): the missed limits, with the deviation number once Deviations has filed one (read live from
 // Deviations' report.deviation_v1; "not linked" without the link).
@@ -31,15 +31,26 @@ function present(r: Row) {
 }
 
 /** The missed limits of one item that ran out in a period, with their decision, for the history card (D-80). */
-export async function exceptionsOf(sql: Sql, equipmentId: number, from: Date, to: Date): Promise<Exception[]> {
-  return (await sql.unsafe<Row[]>(`${ROWS} where o.equipment_id = $1 and o.due_at >= $2 and o.due_at < $3 order by o.due_at, o.id`, [equipmentId, from, to])).map(present);
+/** LB-5 (fix round 3 Dec 2026): with the deviation number once DIVE has filed a sent one (null: not filed yet, or not linked). */
+export async function exceptionsOf(sql: Sql, equipmentId: number, from: Date, to: Date, deviations: Deviations | null = null): Promise<(Exception & { deviation: { number: string; status: string } | null })[]> {
+  const rows = (await sql.unsafe<Row[]>(`${ROWS} where o.equipment_id = $1 and o.due_at >= $2 and o.due_at < $3 order by o.due_at, o.id`, [equipmentId, from, to])).map(present);
+  let raised: Map<string, { number: string; status: string }> | null = null;
+  if (deviations && rows.some((r) => r.decision?.kind === 'sent')) raised = await deviations.bySource(SOURCE_PREFIX).catch(() => null);
+  return rows.map((r) => ({ ...r, deviation: raised?.get(`${SOURCE_PREFIX}${r.id}`) ?? null }));
 }
 
 export function overdueRoutes(app: FastifyInstance, sql: Sql) {
-  // The last 90 days, and every one still waiting for a decision whatever its age (those first).
-  app.get('/api/overdue', { preHandler: requirePermission() }, async (req) => {
-    const rows = await sql.unsafe<Row[]>(`${ROWS} where o.detected_at > now() - make_interval(days => $1) or d.id is null
-      order by (d.id is null) desc, o.detected_at desc, o.id desc limit 200`, [DAYS]);
+  // The last 90 days, and every one still waiting for a decision whatever its age. LB-4 (fix round 3 Dec 2026): no cut at
+  // 200 rows: the true counts, and the list in pages (waiting first, oldest first, so the oldest is never hidden; then
+  // the decided ones, newest first), `offset` and `limit` (at most 200) choosing the page.
+  app.get<{ Querystring: { offset?: string; limit?: string } }>('/api/overdue', { preHandler: requirePermission() }, async (req) => {
+    const offset = Math.max(0, Math.min(1_000_000, Number.parseInt(req.query.offset ?? '0', 10) || 0));
+    const limit = Math.max(1, Math.min(200, Number.parseInt(req.query.limit ?? '50', 10) || 50));
+    const scope = `where o.detected_at > now() - make_interval(days => $1) or d.id is null`;
+    const [counts] = await sql.unsafe<{ waiting: number; decided: number }[]>(`select count(*) filter (where d.id is null)::int as waiting,
+      count(*) filter (where d.id is not null)::int as decided from overdue_events o left join overdue_decisions d on d.event_id = o.id ${scope}`, [DAYS]);
+    const rows = await sql.unsafe<Row[]>(`${ROWS} ${scope}
+      order by (d.id is null) desc, case when d.id is null then o.due_at end asc, o.detected_at desc, o.id desc offset $2 limit $3`, [DAYS, offset, limit]);
     let raised: Map<string, { number: string; status: string }> | null = null;
     let linkError = false;
     if (app.deviations) {
@@ -48,6 +59,7 @@ export function overdueRoutes(app: FastifyInstance, sql: Sql) {
     return {
       linked: app.deviations !== null && !linkError,
       mayDecide: req.user!.permissions.includes(DECIDE),
+      waiting: counts!.waiting, decided: counts!.decided, total: counts!.waiting + counts!.decided, offset, limit,
       events: rows.map((r) => ({ ...present(r), deviation: raised?.get(`${SOURCE_PREFIX}${r.id}`) ?? null })),
     };
   });

@@ -34,7 +34,7 @@ import { reservationRoutes } from './routes/reservations.js';
 import { dashboardRoutes } from './routes/dashboard.js';
 import { overdueRoutes } from './routes/overdue.js';
 import { workOrderRoutes } from './routes/workorders.js';
-import { statusContext, type StatusContext } from './status.js';
+import { allStatuses, statusContext, type EquipmentStatus, type StatusContext } from './status.js';
 import { refreshStatus } from './item-status.js';
 import { hasEncodedUnreserved, isApiUrl } from './path-gate.js';
 
@@ -80,6 +80,9 @@ export interface AppOptions {
   // D-91: the Logbook's own public base URL, for the QR links printed on item labels (<base>/e/<token>). Empty in
   // tests: the link is then the same-origin path /e/<token>.
   publicBaseUrl?: string;
+  // LB-18 (fix round 3 Dec 2026): how long the list of every item's status (Home, Logbooks) may be reused, in ms; any
+  // write in the Logbook drops it at once. 0 (tests): worked out for each request, as before.
+  statusCacheMs?: number;
 }
 
 /** A browser page address (the single-page app answers it). Dotfiles (/.env, /.git/config) and file-like paths (*.map, *.js) are not pages: they get a plain 404. */
@@ -88,7 +91,7 @@ const isPagePath = (url: string): boolean => {
   return !/\/\./.test(p) && !/\.[a-z0-9]*[a-z][a-z0-9]*$/i.test(p);
 };
 
-export async function buildApp({ sql, signOn, master, qualification = null, deviations = null, batches = null, trueBatchUses = [], cycles = null, training = null, sops = null, proofKey = randomBytes(32), logger = false, webRoot, cookieSecure = true, speech = null, advisor = null, publicBaseUrl = '' }: AppOptions): Promise<FastifyInstance> {
+export async function buildApp({ sql, signOn, master, qualification = null, deviations = null, batches = null, trueBatchUses = [], cycles = null, training = null, sops = null, proofKey = randomBytes(32), logger = false, webRoot, cookieSecure = true, speech = null, advisor = null, publicBaseUrl = '', statusCacheMs = 0 }: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger, trustProxy: true });
   app.decorate('cookieSecure', cookieSecure);
   app.decorate('publicBaseUrl', publicBaseUrl.replace(/\/+$/, ''));
@@ -102,6 +105,20 @@ export async function buildApp({ sql, signOn, master, qualification = null, devi
   app.decorate('training', training);
   app.decorate('sops', sops);
   app.decorate('statusContext', (q: Sql | Tx = sql) => statusContext(q, master, qualification, trueBatchUses));
+  // LB-18: one working-out of all statuses serves the requests that arrive while it runs, and is reused for
+  // statusCacheMs unless something was written in the Logbook since (a write bumps `written`). Entries are always
+  // checked against a fresh status (statusOf); this list is for display only.
+  let written = 0;
+  let cached: { at: number; written: number; done: boolean; list: Promise<EquipmentStatus[]> } | null = null;
+  app.decorate('allStatuses', () => {
+    const now = Date.now();
+    if (cached && cached.written === written && (!cached.done || now - cached.at < statusCacheMs)) return cached.list;
+    const entry: NonNullable<typeof cached> = { at: now, written, done: false,
+      list: statusContext(sql, master, qualification, trueBatchUses).then((ctx) => allStatuses(sql, ctx)) };
+    entry.list.then(() => { entry.done = true; }, () => { if (cached === entry) cached = null; });
+    cached = entry;
+    return entry.list;
+  });
   // A cut master-data link stops the feature with one message (platform D-02, PL-08).
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof ConnectionOff) return reply.code(503).send({ error: 'connection_off', message: err.message });
@@ -111,6 +128,7 @@ export async function buildApp({ sql, signOn, master, qualification = null, devi
   // D-45: the published status (report.equipment_status_v1) follows each written entry at once; the minute check
   // (recordOverdue) covers everything else, such as time running out or a changed setting.
   app.addHook('onResponse', async (req, reply) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD' && reply.statusCode < 300) { written++; cached = null; }
     const m = req.method === 'POST' && reply.statusCode < 300 ? STATUS_WRITE.exec(req.url) : null;
     if (!m) return;
     await refreshStatus(sql, () => statusContext(sql, master, qualification, trueBatchUses), m[1] ? { equipmentId: Number(m[1]) } : { entryId: Number(m[2]) })
@@ -184,5 +202,7 @@ declare module 'fastify' {
     sops: Sops | null;
     // What every status needs from master data and the Qualification product (platform D-24).
     statusContext: (q?: Sql | Tx) => Promise<StatusContext>;
+    // LB-18: every item's status for display (Home, Logbooks), shared by concurrent requests and briefly reused.
+    allStatuses: () => Promise<EquipmentStatus[]>;
   }
 }

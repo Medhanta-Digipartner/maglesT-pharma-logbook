@@ -213,8 +213,15 @@ describe('activities (owner, slides 1-3): change over, requalification, one acti
     expect(cleaning.json().problems[0]).toMatch(/in change over since .* end that first/);
     expect((await entry('op1', id, { logbookType: 'equipment_use', activityStart: now(), productId: product, batch: 'B9', data: { stage: 'S' } })).statusCode).toBe(409);
     expect((await entry('op1', id, { logbookType: 'general_log', activityStart: now(), data: { notes: 'Waiting for QA line clearance' } })).statusCode).toBe(201);
-    expect((await call(t.app, c.op1!, 'POST', `/api/entries/${co.json().id}/complete`, { activityEnd: now() })).statusCode).toBe(200);
+    // LB-1 (fix round 3 Dec 2026): ending it is signed "Performed", so the ended record carries the performer's signature.
+    expect((await call(t.app, c.op1!, 'POST', `/api/entries/${co.json().id}/complete`, { activityEnd: now() })).json().error).toBe('signature_required');
+    expect((await call(t.app, c.op1!, 'POST', `/api/entries/${co.json().id}/complete`, { activityEnd: now(), check: true })).json()).toEqual({ ok: true });
+    expect((await status(id)).state).toBe('in_change_over');
+    const ended = await call(t.app, c.op1!, 'POST', `/api/entries/${co.json().id}/complete`, { activityEnd: now(), signature: sig('op1') });
+    expect(ended.statusCode, ended.body).toBe(200);
     expect((await status(id)).state).not.toBe('in_change_over');
+    const latest = (await call(t.app, c.op1!, 'GET', `/api/entries/${co.json().id}/versions`)).json().at(-1);
+    expect(latest.signatures.map((g: { meaning: string; printedName: string }) => `${g.meaning}: ${g.printedName}`)).toEqual(['performed: OP1']);
   });
 
   it('LB-01: activities may not overlap in time on one item', async () => {

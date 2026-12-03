@@ -83,5 +83,8 @@ test('LB-01: a change over from the Activity dropdown occupies the item until it
   await form.getByRole('button', { name: 'Cancel' }).click();
   await page.screenshot({ path: 'test-results/redesign-change-over.png', fullPage: true });
   await page.getByRole('button', { name: 'End change over' }).click();
+  // LB-1: ending a change over is signed "Performed".
+  await sign(page.getByRole('dialog'), 'op1');
   await expect(page.locator('.statusbar')).not.toContainText('Change over in progress');
+  await expect(page.locator('tbody tr').first()).toContainText('Performed:');
 });

@@ -763,7 +763,13 @@ const GROUP = 25;
 
 export async function allStatuses(q: Sql | Tx, ctx: StatusContext): Promise<EquipmentStatus[]> {
   const ids = (await q<{ id: number }[]>`select id::int from equipment order by id`).map((r) => r.id);
-  const out: Facts[] = [];
-  for (let i = 0; i < ids.length; i += GROUP) out.push(...(await facts(q, ids.slice(i, i + GROUP), ctx)));
-  return out.map(deriveStatus);
+  // LB-18 (fix round 3 Dec 2026): up to 4 groups at a time on the pool (a transaction runs them one after the other).
+  const groups: number[][] = [];
+  for (let i = 0; i < ids.length; i += GROUP) groups.push(ids.slice(i, i + GROUP));
+  const out: Facts[][] = new Array(groups.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(4, groups.length) }, async () => {
+    while (next < groups.length) { const g = next++; out[g] = await facts(q, groups[g]!, ctx); }
+  }));
+  return out.flat().map(deriveStatus);
 }

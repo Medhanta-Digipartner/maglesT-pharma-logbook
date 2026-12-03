@@ -145,7 +145,10 @@ export interface Product {
   code: string;
   name: string;
   active: boolean;
+  // LB-14: offered in pick lists (active, and not of the retired Batchwright demo route).
+  pickable?: boolean;
 }
+export const pickable = (p: Product) => p.pickable ?? p.active;
 
 export interface Settings {
   enabled: boolean;
@@ -429,7 +432,9 @@ export type HistoryEvent =
   | { kind: 'cycle'; at: string; cycle: { cycleId: string; batchNumber: string; result: string; startedAt: string; endedAt: string | null; source: string; signed: string[]; lines: string[] } }
   // D-80: a missed limit (exception) with its decision.
   | { kind: 'exception'; at: string; exception: { id: number; label: string; title: string; dueAt: string;
-      decision: { kind: 'closed' | 'sent'; label: string; reason: string | null; by: string | null; at: string; signedBy: string | null } | null } };
+      decision: { kind: 'closed' | 'sent'; label: string; reason: string | null; by: string | null; at: string; signedBy: string | null } | null;
+      // LB-5: the deviation number once DIVE has filed a sent one.
+      deviation?: { number: string; status: string } | null } };
 
 // S10 voice notes (D-26).
 export const VOICE_LANGUAGE_LABEL: Record<string, string> = {

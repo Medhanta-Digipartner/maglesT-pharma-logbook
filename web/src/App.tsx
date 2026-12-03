@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, can, ApiError, DUE_LABEL, plantDay, type Equipment, type EquipmentStatus, type Me } from './api.js';
+import { api, can, ApiError, DUE_LABEL, plantDay, plantTime, type Equipment, type EquipmentStatus, type Me } from './api.js';
 import { Login } from './pages/Login.js';
 import { Home } from './pages/Home.js';
 import { MasterData } from './pages/MasterData.js';
@@ -125,19 +125,9 @@ function PendingBanner({ onOpen }: { onOpen: (id: number) => void }) {
   const [hidden, setHidden] = useState(() => { try { return sessionStorage.getItem('pending-hidden') === '1'; } catch { return false; } });
   const [open, setOpen] = useState(false);
   useEffect(() => {
-    void Promise.all([api<EquipmentStatus[]>('GET', '/api/equipment/status', undefined, true), api<Equipment[]>('GET', '/api/equipment', undefined, true)])
-      .then(([statuses, items]) => {
-        const byId = new Map(items.filter((i) => i.active).map((i) => [i.id, i]));
-        setRows(statuses.flatMap((s) => {
-          const eq = byId.get(s.equipmentId);
-          if (!eq || s.state === 'retired') return [];
-          const out = s.dues.filter((d) => d.overdue || d.soon).map((d) => ({ id: eq.id, overdue: d.overdue, sort: d.due,
-            text: `${eq.code} · ${DUE_LABEL[d.kind]} ${d.overdue ? 'overdue since' : 'due'} ${plantDay(d.due)}` }));
-          if (s.deadline?.overdue) out.push({ id: eq.id, overdue: true, sort: s.deadline.at.slice(0, 10),
-            text: `${eq.code} · ${s.deadline.kind === 'frequency' ? 'Scheduled cleaning' : s.deadline.kind === 'dirty_hold' ? 'Cleaning (dirty hold)' : 'Cleaning (clean hold)'} overdue` });
-          return out;
-        }).sort((a, b) => Number(b.overdue) - Number(a.overdue) || a.sort.localeCompare(b.sort)));
-      }).catch(() => {});
+    // LB-18: the same reads as Home at sign-in, so both share one request each (not background polls).
+    void Promise.all([api<EquipmentStatus[]>('GET', '/api/equipment/status'), api<Equipment[]>('GET', '/api/equipment')])
+      .then(([statuses, items]) => setRows(pendingRows(statuses, items))).catch(() => {});
   }, []);
   if (hidden || rows.length === 0) return null;
   const overdue = rows.filter((r) => r.overdue).length;
@@ -155,4 +145,20 @@ function PendingBanner({ onOpen }: { onOpen: (id: number) => void }) {
       )}
     </section>
   );
+}
+
+// LB-6 (fix round 3 Dec 2026): what the banner counts is what Home's Dues count: PM, calibration and requalification
+// overdue or due, and cleaning deadlines overdue or due soon (dirty hold, clean hold, scheduled cleaning).
+export function pendingRows(statuses: EquipmentStatus[], items: Equipment[]): { id: number; text: string; overdue: boolean; sort: string }[] {
+  const byId = new Map(items.filter((i) => i.active).map((i) => [i.id, i]));
+  const cleaning = (k: string) => (k === 'frequency' ? 'Scheduled cleaning' : k === 'dirty_hold' ? 'Cleaning (dirty hold)' : 'Cleaning (clean hold)');
+  return statuses.flatMap((s) => {
+    const eq = byId.get(s.equipmentId);
+    if (!eq || s.state === 'retired') return [];
+    const out = s.dues.filter((d) => d.overdue || d.soon).map((d) => ({ id: eq.id, overdue: d.overdue, sort: d.due,
+      text: `${eq.code} · ${DUE_LABEL[d.kind]} ${d.overdue ? 'overdue since' : 'due'} ${plantDay(d.due)}` }));
+    if (s.deadline && (s.deadline.overdue || s.deadline.soon)) out.push({ id: eq.id, overdue: s.deadline.overdue, sort: s.deadline.at.slice(0, 10),
+      text: `${eq.code} · ${cleaning(s.deadline.kind)} ${s.deadline.overdue ? 'overdue' : `due by ${plantTime(s.deadline.at)}`}` });
+    return out;
+  }).sort((a, b) => Number(b.overdue) - Number(a.overdue) || a.sort.localeCompare(b.sort));
 }

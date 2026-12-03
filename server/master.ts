@@ -179,6 +179,10 @@ export async function logbookItem(sql: Sql | Tx, master: Master, id: number): Pr
 }
 
 /** Every master product with its local id (the id map), made on first sight like items. */
+/** LB-14 (fix round 3 Dec 2026): a product of the retired Batchwright demo route (D-68), named so in master data. Kept,
+ * never offered in a pick list. */
+export const retiredRoute = (name: string) => /\bbatchwright\b/i.test(name);
+
 export async function logbookProducts(sql: Sql | Tx, master: Master): Promise<(MasterProduct & { id: number })[]> {
   const products = await master.products();
   if (products.length) {

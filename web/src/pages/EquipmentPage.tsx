@@ -128,6 +128,9 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
   }, []);
   const [error, setError] = useState('');
   const [ending, setEnding] = useState<Entry | null>(null);
+  // LB-1: a change over is ended with the performer's signature; checked first, so nothing is refused after the password.
+  const [endingCo, setEndingCo] = useState<{ entry: Entry; at: string; lateReason?: string } | null>(null);
+  const [coLate, setCoLate] = useState<{ entry: Entry; at: string } | null>(null);
 
   const load = async () => {
     setEntries(await api<Entry[]>('GET', `/api/equipment/${equipment.id}/entries`));
@@ -175,9 +178,25 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
     setLate(null);
     await load();
   };
-  const endChangeOver = async (e: Entry) => {
-    await complete(e).catch((err: Error) => setError(err.message));
-    await load();
+  const endChangeOver = async (e: Entry, lateReason?: string, at = new Date().toISOString()) => {
+    setError('');
+    try {
+      await api('POST', `/api/entries/${e.id}/complete`, { activityEnd: at, check: true, ...(lateReason ? { lateReason } : {}) });
+      setEndingCo({ entry: e, at, lateReason });
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'late_reason_required' && !lateReason) setCoLate({ entry: e, at });
+      else setError(err instanceof ApiError && err.problems.length ? err.problems.join(' ') : (err as Error).message);
+    }
+  };
+  // LB-9: a release that would be refused (work order not closed, own repair) says so before the password window.
+  const startRelease = async (e: Entry) => {
+    setError('');
+    try {
+      await api('POST', `/api/entries/${e.id}/release?check=1`, {});
+      setReleasing(e);
+    } catch (err) {
+      setError(err instanceof ApiError && err.problems.length ? err.problems.join(' ') : (err as Error).message);
+    }
   };
   const endUse = async (e: Entry, endReason: string) => {
     await complete(e, endReason);
@@ -189,15 +208,13 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
     <>
       <button className="link dark" onClick={onBack}>← All equipment</button>
       <div className="row between">
-        <h1>{equipment.code} · {equipment.name}</h1>
-        <button className="button" onClick={() => setShowLabel(true)}>Print QR label</button>
+        <h1>{equipment.code} · {equipment.name}{!equipment.active && <> <span className="chip chip-bad">Retired</span></>}</h1>
+        {/* LB-12: a retired item gets no new label. */}
+        {equipment.active && <button className="button" onClick={() => setShowLabel(true)}>Print QR label</button>}
       </div>
       {showLabel && <QrLabelDialog items={[{ code: equipment.code, name: equipment.name, qrUrl: equipment.qrUrl }]} onClose={() => setShowLabel(false)} />}
-      <p className="muted">
-        {equipment.location} {equipment.sterile && '· Sterile'} {equipment.classified && '· Classified room'} · Cleaning: {cleaningText(equipment)}
-        {equipment.pmFrequencyDays ? ` · PM every ${equipment.pmFrequencyDays} days` : ''}{equipment.calibrationFrequencyDays ? ` · calibration every ${equipment.calibrationFrequencyDays} days` : ''}
-        {equipment.requalificationFrequencyMonths ? ` · requalification every ${equipment.requalificationFrequencyMonths} months` : ''}
-      </p>
+      {/* LB-12: the parts joined with " · ", never a leading dot when there is no room. */}
+      <p className="muted">{itemLine(equipment)}</p>
       {status && (
         <div className={`statusbar ${status.blockers.length ? 'blocked' : 'fit'}`}>
           <StatusChip status={status} />
@@ -216,7 +233,7 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
         <button className={tab === 'log' ? 'on' : ''} onClick={() => setTab('log')}>Logbook</button>
         <button className={tab === 'history' ? 'on' : ''} onClick={() => setTab('history')}>History card</button>
         <button className={tab === 'reservations' ? 'on' : ''} onClick={() => setTab('reservations')}>Reservations</button>
-        <button className={tab === 'workorders' ? 'on' : ''} onClick={() => { setWoOpen(null); setTab('workorders'); }}>Work orders{wos.some((w) => w.status !== 'closed') ? ` (${wos.filter((w) => w.status !== 'closed').length} open)` : ''}</button>
+        <button className={tab === 'workorders' ? 'on' : ''} onClick={() => { setWoOpen(null); setTab('workorders'); }}>Work orders{woCount(wos)}</button>
       </div>
       {tab === 'history' && <HistoryCard me={me} equipment={equipment} products={products} />}
       {tab === 'reservations' && <Reservations me={me} equipment={equipment} onChange={load} />}
@@ -246,6 +263,7 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
       <table>
         <thead><tr><th>When</th><th>Type</th><th>Details</th><th>By</th><th>Signatures</th><th /></tr></thead>
         <tbody>
+          {entries.length === 0 && <tr><td colSpan={6} className="muted">No entries in the Logbook for this item yet.</td></tr>}
           {entries.map((e) => (
             <tr key={e.id} className={e.awaitingVerification ? 'pending' : ''}>
               <td>
@@ -274,7 +292,7 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
               </td>
               <td className="actions-cell">
                 {e.inProgress && e.logbookType === 'equipment_use' && <button onClick={() => setEnding(e)}>End use</button>}
-                {e.inProgress && e.logbookType === 'change_over' && mayRecord('change_over') && <button onClick={() => endChangeOver(e)}>End change over</button>}
+                {e.inProgress && e.logbookType === 'change_over' && mayRecord('change_over') && <button onClick={() => void endChangeOver(e)}>End change over</button>}
                 {e.inProgress && e.logbookType === 'maintenance' && mayRecord('maintenance') && (
                   <button onClick={() => setForm({ type: 'maintenance', completing: e })}>Complete repair</button>
                 )}
@@ -289,7 +307,7 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
                 {e.awaitingVerification && isVerifier && !e.inProgress && <button onClick={() => setVerifying(e)}>Verify</button>}
                 {e.logbookType === 'maintenance' && e.data.kind === 'breakdown' && can(me, 'breakdown.release') &&
                   e.signatures.some((g) => g.meaning === 'verified') && !e.signatures.some((g) => g.meaning === 'released') && (
-                    <button onClick={() => setReleasing(e)}>Release to service</button>
+                    <button onClick={() => void startRelease(e)}>Release to service</button>
                   )}
                 {e.mayCorrect && !e.inProgress && <button onClick={() => setForm({ type: e.logbookType, correcting: e })}>Correct</button>}
                 {e.version > 1 && <button onClick={async () => setHistory(await api<Entry[]>('GET', `/api/entries/${e.id}/versions`))}>History</button>}
@@ -310,6 +328,10 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
           correcting={form.correcting}
           completing={form.completing}
           preset={form.preset}
+          me={me}
+          workOrder={form.completing ? wos.find((w) => w.entryId === form.completing!.entryId) : undefined}
+          lastBatch={lastBatch(status, entries)}
+          lastEntry={entries.find((x) => x.logbookType === form.type && x.change !== 'corrected' && !x.inProgress) ?? entries.find((x) => x.logbookType === form.type)}
           dirtyUntil={status?.dirtyUntil ?? null}
           voice={voice}
           onCancel={() => setForm(null)}
@@ -320,6 +342,23 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
         />
       )}
       {late && <ReasonDialog title="This is a late entry" label="Reason" onSubmit={endLate} onCancel={() => setLate(null)} />}
+      {coLate && <ReasonDialog title="This is a late entry" label="Reason" onSubmit={async (reason) => { const x = coLate; setCoLate(null); await endChangeOver(x.entry, reason, x.at); }} onCancel={() => setCoLate(null)} />}
+      {endingCo && (
+        <SignDialog
+          meaning="performed"
+          trainingFor="change_over"
+          what={`End the change over on ${equipment.code}, started ${plantTime(endingCo.entry.activityStart)}`}
+          onCancel={() => setEndingCo(null)}
+          onSign={async (c) => {
+            await api('POST', `/api/entries/${endingCo.entry.id}/complete`, { activityEnd: endingCo.at, signature: { proof: c.proof },
+              ...(c.trainedTyped ? { trainedTyped: true } : {}), ...(endingCo.lateReason ? { lateReason: endingCo.lateReason } : {}) });
+            setEndingCo(null);
+            await load();
+          }}
+        >
+          <div className="summary-box"><Summary e={endingCo.entry} full products={products} /></div>
+        </SignDialog>
+      )}
       {raisingFor && (
         <RaiseDialog equipment={[equipment]} onCancel={() => setRaisingFor(null)}
           preset={{ equipmentId: equipment.id, kind: 'breakdown', entryId: raisingFor.entryId, title: String(raisingFor.data.description ?? '').slice(0, 120) || 'Breakdown',
@@ -468,7 +507,35 @@ export function UseCheck({ status: s, requalEveryMonths }: { status: EquipmentSt
           ? `Every ${requalEveryMonths} months, but no requalification is recorded yet (Logbook entry, item details or EQUIP)`
           : 'No requalification schedule in master data'),
         !rq && !has(/^(Not qualified|Requalification needed)/))}
-      {line('Breakdown (QA released)', has(/^Out of service/), false, has(/^Out of service/) ? 'A breakdown is not released by QA' : 'No open breakdown')}
+      {/* LB-3: said as it is signed: "Released" by whoever holds the release right (QA by default). */}
+      {line('Breakdown (released)', has(/^Out of service/), false, has(/^Out of service/) ? 'A breakdown is not released to service yet' : 'No open breakdown')}
     </ul>
   );
+}
+
+// LB-12: the item line under the title: room, sterile, classified, cleaning and frequencies joined with " · ".
+export function itemLine(e: Equipment): string {
+  return [e.location, e.sterile ? 'Sterile' : '', e.classified ? 'Classified room' : '', `Cleaning: ${cleaningText(e)}`,
+    e.pmFrequencyDays ? `PM every ${e.pmFrequencyDays} days` : '', e.calibrationFrequencyDays ? `calibration every ${e.calibrationFrequencyDays} days` : '',
+    e.requalificationFrequencyMonths ? `requalification every ${e.requalificationFrequencyMonths} months` : ''].filter(Boolean).join(' · ');
+}
+
+// LB-19: open work orders are those not done yet; a done one waits for its closing.
+export function woCount(wos: Pick<WorkOrder, 'status'>[]): string {
+  const open = wos.filter((w) => w.status === 'open' || w.status === 'in_progress').length;
+  const toClose = wos.filter((w) => w.status === 'done').length;
+  const parts = [open ? `${open} open` : '', toClose ? `${toClose} to close` : ''].filter(Boolean);
+  return parts.length ? ` (${parts.join(', ')})` : '';
+}
+
+// LB-11: the batch that used the item last: a use in TrueBatch (or another product) after the Logbook's, else the
+// Logbook's last use (or the batch a change over went to).
+export function lastBatch(status: Pick<EquipmentStatus, 'lastTrueBatchUse'> | null, entries: Pick<Entry, 'logbookType' | 'batch' | 'data' | 'activityStart' | 'activityEnd'>[]): string | null {
+  const own = entries.filter((e) => (e.logbookType === 'equipment_use' && e.batch) || (e.logbookType === 'change_over' && e.data.toBatch))
+    .sort((a, b) => (b.activityEnd ?? b.activityStart).localeCompare(a.activityEnd ?? a.activityStart))[0];
+  const tb = status?.lastTrueBatchUse ?? null;
+  const ownAt = own ? (own.activityEnd ?? own.activityStart) : null;
+  if (tb && (!ownAt || tb.endedAt >= ownAt)) return tb.batch;
+  if (!own) return null;
+  return own.logbookType === 'equipment_use' ? own.batch : String(own.data.toBatch);
 }
