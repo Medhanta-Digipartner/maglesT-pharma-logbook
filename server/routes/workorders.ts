@@ -2,13 +2,14 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import type { Sql, Tx } from '../db.js';
 import { audit } from '../audit.js';
-import { parseId, requirePermission } from '../auth.js';
+import { parseId, requirePermission, type SessionUser } from '../auth.js';
 import { logbookItem, logbookItems } from '../master.js';
 import { MEANING_LABEL, WO_KIND_LABEL, WO_STATUS_LABEL, auditActionText } from '../labels.js';
 import { authenticateSigner, contentHash, sign, signBody, SignError } from '../signatures.js';
 import { PLANT_TZ } from '../status.js';
 import { csvText, plant, sendCopy, tablesPdf, type PdfTable } from './exports.js';
 import { dayText } from '../dates.js';
+import { HistorianOff, planDescription, remainingText, signalText, type HistorianRec } from '../historian.js';
 
 // Engineering work orders (owner decision, 22 Nov 2026). Raised for an item (from a breakdown, a due preventive
 // maintenance or calibration, or by hand), assigned to a person, started, given its work done (text, spare parts, time
@@ -33,15 +34,20 @@ const raiseBody = z.object({
 });
 const assignBody = z.object({ userId: z.number().int().positive() });
 const part = z.object({ name: z.string().trim().min(1).max(120), partNumber: z.string().trim().max(60).default(''), quantity: z.number().positive().max(100000) });
+// D-96: planning a Historian recommendation: everything comes from the Historian; the person and the date may be changed.
+const planBody = z.object({
+  targetDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  assignedTo: z.number().int().positive().nullable().optional(),
+});
 const workBody = z.object({ workDone: z.string().trim().min(1).max(4000), parts: z.array(part).max(30).default([]), timeMinutes: z.number().int().min(0).max(100000) });
 
 interface Row {
   id: number; number: string; equipment_id: number; code: string; kind: string; title: string; description: string; status: string;
-  entry_id: number | null; assigned_to: number | null; assigned_to_name: string | null; target_date: string | null; raised_by_name: string; raised_at: Date;
+  entry_id: number | null; source_ref: string | null; assigned_to: number | null; assigned_to_name: string | null; target_date: string | null; raised_by_name: string; raised_at: Date;
   started_at: Date | null; work_done: string; parts: { name: string; partNumber: string; quantity: number }[]; time_minutes: number | null;
   done_by: number | null; done_by_name: string | null; done_at: Date | null; closed_by_name: string | null; closed_at: Date | null; overdue: boolean;
 }
-const COLS = (q: Sql | Tx) => q`w.id::int, w.number, w.equipment_id::int, e.code, w.kind, w.title, w.description, w.status, w.entry_id::int, w.assigned_to::int,
+const COLS = (q: Sql | Tx) => q`w.id::int, w.number, w.equipment_id::int, e.code, w.kind, w.title, w.description, w.status, w.entry_id::int, w.source_ref, w.assigned_to::int,
   w.assigned_to_name, w.target_date::text, w.raised_by_name, w.raised_at, w.started_at, w.work_done, w.parts, w.time_minutes, w.done_by::int, w.done_by_name,
   w.done_at, w.closed_by_name, w.closed_at,
   (w.target_date is not null and w.status in ('open', 'in_progress') and w.target_date < (now() at time zone ${PLANT_TZ})::date) as overdue`;
@@ -60,7 +66,7 @@ export function workOrderRoutes(app: FastifyInstance, sql: Sql) {
 
   const present = (r: Row, mine: { id: number; permissions: readonly string[] }, extra: object = {}) => ({
     id: r.id, number: r.number, equipmentId: r.equipment_id, code: r.code, kind: r.kind, kindLabel: WO_KIND_LABEL[r.kind], title: r.title, description: r.description,
-    status: r.status, statusLabel: WO_STATUS_LABEL[r.status], overdue: r.overdue, entryId: r.entry_id, assignedTo: r.assigned_to, assignedToName: r.assigned_to_name,
+    status: r.status, statusLabel: WO_STATUS_LABEL[r.status], overdue: r.overdue, entryId: r.entry_id, sourceRef: r.source_ref, assignedTo: r.assigned_to, assignedToName: r.assigned_to_name,
     targetDate: r.target_date, raisedBy: r.raised_by_name, raisedAt: r.raised_at, startedAt: r.started_at, workDone: r.work_done, parts: r.parts, partsText: partsLine(r.parts),
     timeMinutes: r.time_minutes, timeText: timeLine(r.time_minutes), doneBy: r.done_by_name, doneAt: r.done_at, closedBy: r.closed_by_name, closedAt: r.closed_at,
     mayDo: mine.permissions.includes(DO) && (r.assigned_to === null || r.assigned_to === mine.id),
@@ -73,14 +79,34 @@ export function workOrderRoutes(app: FastifyInstance, sql: Sql) {
     return (id: number) => eq.get(id) ?? '';
   };
 
+  // Numbers a new work order (WO-yy-nnnn) and writes it with its audit line.
+  const insert = async (tx: Tx, user: SessionUser, b: { equipmentId: number; kind: string; title: string; description: string; entryId?: number | null;
+    targetDate?: string | null; assignee: { id: number; name: string } | null; sourceRef?: string | null }) => {
+    const { assignee } = b;
+    await tx`select pg_advisory_xact_lock(7301)`;
+    const [yn] = await tx<{ year: number; n: number }[]>`
+      select y::int as year, (coalesce((select max(seq) from work_orders where year = y), 0) + 1)::int as n
+      from (select extract(year from now() at time zone ${PLANT_TZ})::int as y) t`;
+    const { year, n } = yn!;
+    const number = `WO-${String(year % 100).padStart(2, '0')}-${String(n).padStart(4, '0')}`;
+    const [row] = await tx<{ id: number }[]>`
+      insert into work_orders (year, seq, number, equipment_id, kind, title, description, entry_id, assigned_to, assigned_to_name, target_date, raised_by, raised_by_name, source_ref)
+      values (${year}, ${n}, ${number}, ${b.equipmentId}, ${b.kind}, ${b.title}, ${b.description}, ${b.entryId ?? null}, ${assignee?.id ?? null}, ${assignee?.name ?? null},
+        ${b.targetDate ?? null}, ${user.id}, ${user.fullName}, ${b.sourceRef ?? null}) returning id::int`;
+    await audit(tx, { actorId: user.id, action: 'workorder.raised', objectType: 'work_order', objectId: row!.id,
+      new: { number, title: b.title, ...(assignee ? { assignedTo: assignee.name } : {}), ...(b.sourceRef ? { sourceRef: b.sourceRef } : {}) } });
+    return row!.id;
+  };
+
   // The people who can be given a work order: LB-15 (fix round 3 Dec 2026) the active people of this Logbook who hold
   // logbook.workorder.do, as core gave it at their last sign-on (or in a session now), not everyone who ever signed on.
-  app.get('/api/workorders/people', { preHandler: requirePermission() }, async () =>
+  const people = async () =>
     (await sql<{ id: number; name: string }[]>`select u.id::int, u.full_name as name from users u
       where u.active and (exists (select 1 from sessions s where s.user_id = u.id and ${DO} = any(s.permissions))
         or coalesce((select a.new_value->'permissions' ? ${DO} from audit_log a
           where a.object_type = 'user' and a.object_id = u.id::text and a.action = 'login' order by a.at desc, a.id desc limit 1), false))
-      order by u.full_name`));
+      order by u.full_name`);
+  app.get('/api/workorders/people', { preHandler: requirePermission() }, people);
 
   app.get<{ Querystring: { status?: string; equipmentId?: string; overdue?: string } }>('/api/workorders', { preHandler: requirePermission() }, async (req, reply) => {
     const status = req.query.status ? z.enum(STATUSES).safeParse(req.query.status) : null;
@@ -146,23 +172,77 @@ export function workOrderRoutes(app: FastifyInstance, sql: Sql) {
           const [has] = await tx<{ number: string }[]>`select number from work_orders where entry_id = ${b.entryId}`;
           if (has) throw Object.assign(new Error('x'), { problems: [`This breakdown has work order ${has.number} already.`] });
         }
-        await tx`select pg_advisory_xact_lock(7301)`;
-        const [yn] = await tx<{ year: number; n: number }[]>`
-          select y::int as year, (coalesce((select max(seq) from work_orders where year = y), 0) + 1)::int as n
-          from (select extract(year from now() at time zone ${PLANT_TZ})::int as y) t`;
-        const { year, n } = yn!;
-        const number = `WO-${String(year % 100).padStart(2, '0')}-${String(n).padStart(4, '0')}`;
-        const [row] = await tx<{ id: number }[]>`
-          insert into work_orders (year, seq, number, equipment_id, kind, title, description, entry_id, assigned_to, assigned_to_name, target_date, raised_by, raised_by_name)
-          values (${year}, ${n}, ${number}, ${b.equipmentId}, ${b.kind}, ${b.title}, ${b.description}, ${b.entryId ?? null}, ${assignee?.id ?? null}, ${assignee?.name ?? null},
-            ${b.targetDate ?? null}, ${user.id}, ${user.fullName}) returning id::int`;
-        await audit(tx, { actorId: user.id, action: 'workorder.raised', objectType: 'work_order', objectId: row!.id, new: { number, title: b.title, ...(assignee ? { assignedTo: assignee.name } : {}) } });
-        return row!.id;
+        return insert(tx, user, { ...b, assignee });
       });
       return reply.code(201).send({ id, number: (await one(sql, id))!.number });
     } catch (e) {
       const p = (e as { problems?: string[] }).problems;
       if (p) return refuse(reply, p, 400);
+      throw e;
+    }
+  });
+
+  // D-96: the item's open and planned Historian maintenance recommendations (matched on the master-data item id), each with
+  // its planned work order if there is one. Without the Historian link: linked false and nothing listed.
+  const sourceWos = async (refs: string[]) => new Map((refs.length ? await sql<{ id: number; number: string; status: string; source_ref: string }[]>`
+    select id::int, number, status, source_ref from work_orders where source_ref = any(${refs}::text[])` : []).map((w) => [w.source_ref, w]));
+  const presentRec = (r: HistorianRec, wo: { id: number; number: string; status: string } | undefined, assigneeId: number | null) => ({
+    ...r, signalText: signalText(r), remainingText: remainingText(r), targetDate: r.plannedFor ?? r.dueDate, assigneeId,
+    workOrder: wo ? { id: wo.id, number: wo.number, status: wo.status, statusLabel: WO_STATUS_LABEL[wo.status] } : null,
+  });
+  const matchPerson = (list: { id: number; name: string }[], name: string | null) =>
+    (name ? list.find((p) => p.name.trim().toLowerCase() === name.trim().toLowerCase()) ?? null : null);
+
+  app.get<{ Querystring: { equipmentId?: string } }>('/api/workorders/historian', { preHandler: requirePermission() }, async (req, reply) => {
+    const eqId = parseId(req.query.equipmentId ?? '');
+    if (eqId === null) return invalid(reply);
+    if (!app.historian) return { linked: false, items: [] };
+    const [eq] = await sql<{ item_id: string | null }[]>`select item_id::text from equipment where id = ${eqId}`;
+    if (!eq) return reply.code(404).send({ error: 'not_found' });
+    try {
+      const recs = eq.item_id ? await app.historian.openFor([eq.item_id]) : [];
+      const wos = await sourceWos(recs.map((r) => r.sourceRef));
+      const list = await people();
+      return { linked: true, mayPlan: req.user!.permissions.includes(RAISE),
+        items: recs.map((r) => presentRec(r, wos.get(r.sourceRef), matchPerson(list, r.assignee)?.id ?? null)) };
+    } catch (e) {
+      if (e instanceof HistorianOff) return { linked: true, off: e.message, items: [] };
+      throw e;
+    }
+  });
+
+  // D-96: "Plan in LEAD": a preventive work order for the recommendation's machine, its title, what to do (action, checks,
+  // the signal), target date (planned date, else due date) and person (the Historian's assignee, if a person of the list)
+  // pulled from the Historian; only the person and the date may be changed. One work order per recommendation.
+  app.post<{ Params: { recId: string } }>('/api/workorders/historian/:recId', { preHandler: requirePermission(RAISE) }, async (req, reply) => {
+    const recId = parseId(req.params.recId);
+    const body = planBody.safeParse(req.body ?? {});
+    if (recId === null || !body.success) return invalid(reply);
+    if (!app.historian) return refuse(reply, ['The Historian is not linked.'], 409);
+    const rec = await app.historian.one(recId);
+    if (!rec) return refuse(reply, ['No such Historian recommendation.'], 404);
+    if (rec.status !== 'open' && rec.status !== 'planned') return refuse(reply, [`Historian recommendation ${recId} is ${rec.status}: only open or planned ones are planned.`]);
+    const [eq] = await sql<{ id: number }[]>`select id::int from equipment where item_id::text = ${rec.equipmentId}`;
+    const item = eq ? await logbookItem(sql, app.master, eq.id) : undefined;
+    if (!eq || !item) return refuse(reply, ['The machine of this recommendation is not in the Logbook.'], 404);
+    if (!item.active) return refuse(reply, [`${item.code} is not active in master data.`]);
+    const list = await people();
+    const assignedTo = body.data.assignedTo !== undefined ? body.data.assignedTo : matchPerson(list, rec.assignee)?.id ?? null;
+    const assignee = assignedTo === null ? null : list.find((p) => p.id === assignedTo) ?? null;
+    if (assignedTo !== null && !assignee) return refuse(reply, ['Pick a person from the list.'], 400);
+    const user = req.user!;
+    try {
+      const id = await sql.begin(async (tx) => {
+        const [has] = await tx<{ number: string }[]>`select number from work_orders where source_ref = ${rec.sourceRef}`;
+        if (has) throw Object.assign(new Error('x'), { problems: [`This recommendation is planned already: work order ${has.number}.`] });
+        return insert(tx, user, { equipmentId: eq.id, kind: 'preventive', title: rec.failureMode.slice(0, 200), description: planDescription(rec).slice(0, 2000),
+          targetDate: body.data.targetDate !== undefined ? body.data.targetDate : rec.plannedFor ?? rec.dueDate, assignee, sourceRef: rec.sourceRef });
+      });
+      return reply.code(201).send({ id, number: (await one(sql, id))!.number });
+    } catch (e) {
+      const p = (e as { problems?: string[] }).problems;
+      if (p) return refuse(reply, p);
+      if ((e as { code?: string }).code === '23505') return refuse(reply, ['This recommendation is planned already.']);
       throw e;
     }
   });

@@ -6,7 +6,7 @@ import { SignDialog } from '../components/SignDialog.js';
 // Raised from a breakdown, a due preventive maintenance or calibration, or by hand; people are picked from the list.
 export interface WorkOrder {
   id: number; number: string; equipmentId: number; code: string; name?: string; kind: string; kindLabel: string; title: string; description: string;
-  status: 'open' | 'in_progress' | 'done' | 'closed'; statusLabel: string; overdue: boolean; entryId: number | null; assignedTo: number | null; assignedToName: string | null;
+  status: 'open' | 'in_progress' | 'done' | 'closed'; statusLabel: string; overdue: boolean; entryId: number | null; sourceRef?: string | null; assignedTo: number | null; assignedToName: string | null;
   targetDate: string | null; raisedBy: string; raisedAt: string; startedAt: string | null; workDone: string; parts: { name: string; partNumber: string; quantity: number }[];
   partsText: string; timeMinutes: number | null; timeText: string; doneBy: string | null; doneAt: string | null; closedBy: string | null; closedAt: string | null;
   mayDo: boolean; mayClose: boolean;
@@ -196,6 +196,7 @@ export function WorkOrderPage({ me, id, onBack, onOpenItem }: { me: Me; id: numb
             )}
           </dd>
           <dt>Target date</dt><dd>{w.targetDate ? plantDay(w.targetDate) : '—'}</dd>
+          {w.sourceRef?.startsWith('historian:rec:') && <><dt>From</dt><dd>Historian recommendation {w.sourceRef.slice('historian:rec:'.length)}</dd></>}
           {w.entryId !== null && <><dt>Breakdown</dt><dd><button className="link" onClick={() => onOpenItem(w.equipmentId)}>Open the breakdown on the item page</button></dd></>}
           {w.startedAt && <><dt>Started</dt><dd>{plantTime(w.startedAt)}</dd></>}
           {w.status !== 'in_progress' && w.workDone && <><dt>Work done</dt><dd>{w.workDone}</dd><dt>Spare parts used</dt><dd>{w.partsText || 'None'}</dd><dt>Time spent</dt><dd>{w.timeText}</dd></>}
@@ -276,8 +277,90 @@ export function WorkOrdersTab({ me, equipment, dues, onOpen }: { me: Me; equipme
         <p key={d.kind}><span className="reason">{DUE_LABEL[d.kind]} {d.overdue ? 'overdue since' : 'due'} {plantDay(d.due)}</span>{' '}
           <button onClick={() => setRaising({ equipmentId: equipment.id, kind: d.kind === 'pm' ? 'preventive' : 'calibration', title: `${DUE_LABEL[d.kind]} of ${equipment.code}` })}>Raise a work order</button></p>
       ))}
+      <HistorianRecs equipment={equipment} onOpen={onOpen} />
       {items && <Table items={items.map((w) => ({ ...w, name: equipment.name }))} onOpen={onOpen} showItem={false} />}
       {raising && <RaiseDialog preset={raising} equipment={[equipment]} onCancel={() => setRaising(null)} onDone={(id) => { setRaising(null); onOpen(id); }} />}
     </>
+  );
+}
+
+// D-96: the Historian's open and planned maintenance recommendations for this machine (read only), each planned in LEAD as
+// a preventive work order with one click: everything is pulled from the Historian; the person and the date may be changed.
+interface HistorianRec {
+  recommendationId: number; failureMode: string; action: string; checks: string; priority: string; status: string; dueDate: string; plannedFor: string | null;
+  assignee: string | null; signalText: string; remainingText: string; progressPct: number | null; machineUrl: string | null; targetDate: string; assigneeId: number | null;
+  workOrder: { id: number; number: string; status: string; statusLabel: string } | null;
+}
+const PRIORITY_CHIP: Record<string, string> = { urgent: 'chip-bad', high: 'chip-bad', medium: 'chip-warn', low: '' };
+function HistorianRecs({ equipment, onOpen }: { equipment: Equipment; onOpen: (id: number) => void }) {
+  const [r, setR] = useState<{ linked: boolean; off?: string; mayPlan?: boolean; items: HistorianRec[] } | null>(null);
+  const [planning, setPlanning] = useState<HistorianRec | null>(null);
+  useEffect(() => { void api<NonNullable<typeof r>>('GET', `/api/workorders/historian?equipmentId=${equipment.id}`).then(setR).catch(() => setR(null)); }, [equipment.id]);
+  if (!r || !r.linked) return null;
+  return (
+    <div className="card">
+      <h2>Historian maintenance recommendations</h2>
+      {r.off ? <p className="muted">{r.off}</p> : !r.items.length ? <p className="muted">No open recommendations from the Historian for this machine.</p> : (
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Failure mode</th><th>Priority</th><th>Signal</th><th>Remaining</th><th>Due</th><th>Planned for</th><th>Work order</th></tr></thead>
+            <tbody>
+              {r.items.map((x) => (
+                <tr key={x.recommendationId}>
+                  <td><strong>{x.failureMode}</strong><br /><span className="muted">{x.action}</span>
+                    {x.machineUrl && <><br /><a href={x.machineUrl} target="_blank" rel="noopener noreferrer">Open in the Historian</a></>}</td>
+                  <td><span className={`chip ${PRIORITY_CHIP[x.priority] ?? ''}`}>{x.priority}</span></td>
+                  <td>{x.signalText}{x.progressPct !== null && <><br /><span className="muted">{Math.round(x.progressPct)}% of the way to the threshold</span></>}</td>
+                  <td>{x.remainingText || '—'}</td>
+                  <td>{plantDay(x.dueDate)}</td>
+                  <td>{x.plannedFor ? plantDay(x.plannedFor) : '—'}{x.assignee && <><br /><span className="muted">{x.assignee}</span></>}</td>
+                  <td>{x.workOrder ? <button className="link" onClick={() => onOpen(x.workOrder!.id)}>{x.workOrder.number}</button>
+                    : r.mayPlan ? <button className="primary" onClick={() => setPlanning(x)}>Plan in LEAD</button> : <span className="muted">Not planned</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {planning && <PlanDialog rec={planning} equipment={equipment} onCancel={() => setPlanning(null)} onDone={(id) => { setPlanning(null); onOpen(id); }} />}
+    </div>
+  );
+}
+
+function PlanDialog({ rec, equipment, onDone, onCancel }: { rec: HistorianRec; equipment: Equipment; onDone: (id: number) => void; onCancel: () => void }) {
+  const [people, setPeople] = useState<Person[]>([]);
+  const [f, setF] = useState({ targetDate: rec.targetDate, assignedTo: rec.assigneeId ? String(rec.assigneeId) : '' });
+  const [error, setError] = useState('');
+  useEffect(() => { void api<Person[]>('GET', '/api/workorders/people').then(setPeople).catch(() => setPeople([])); }, []);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError('');
+    try {
+      const r = await api<{ id: number }>('POST', `/api/workorders/historian/${rec.recommendationId}`, { targetDate: f.targetDate || null, assignedTo: f.assignedTo ? Number(f.assignedTo) : null });
+      onDone(r.id);
+    } catch (err) { setError(problemsOf(err)); }
+  };
+  return (
+    <div className="overlay" role="dialog" aria-modal="true">
+      <form className="card dialog" onSubmit={submit}>
+        <h2>Plan preventive maintenance</h2>
+        <p><strong>{equipment.code} · {rec.failureMode}</strong></p>
+        <dl className="details">
+          <dt>Action</dt><dd>{rec.action}</dd>
+          {rec.checks && <><dt>Checks</dt><dd>{rec.checks}</dd></>}
+          <dt>Historian signal</dt><dd>{rec.signalText}{rec.remainingText && `; remaining ${rec.remainingText}`}</dd>
+        </dl>
+        <label>Assigned to
+          <select value={f.assignedTo} onChange={(e) => setF({ ...f, assignedTo: e.target.value })}>
+            <option value="">Nobody yet</option>
+            {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </label>
+        {rec.assignee && !rec.assigneeId && <p className="muted">The Historian names {rec.assignee}, who is not in the list of people for work orders.</p>}
+        <label>Target date<input type="date" value={f.targetDate} onChange={(e) => setF({ ...f, targetDate: e.target.value })} /></label>
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="actions"><button type="button" onClick={onCancel}>Cancel</button><button className="primary" type="submit">Plan in LEAD</button></div>
+      </form>
+    </div>
   );
 }

@@ -28,6 +28,7 @@ import type { BatchRecords, TrueBatchUses } from './batches.js';
 import type { SterileCycles } from './cycles.js';
 import type { Training } from './training.js';
 import type { Sops } from './sops.js';
+import type { Historian } from './historian.js';
 import { trainingRoutes } from './routes/training.js';
 import { batchRoutes } from './routes/batches.js';
 import { reservationRoutes } from './routes/reservations.js';
@@ -70,6 +71,8 @@ export interface AppOptions {
   training?: Training | null;
   // D-79: QMS' effective SOPs (document_v1), picked for SOP references; null without the link (SOP references typed).
   sops?: Sops | null;
+  // D-96: the Historian's maintenance recommendations (maintenance_recommendation_v1), planned as work orders; null without its link.
+  historian?: Historian | null;
   logger?: boolean;
   webRoot?: string;
   // Secure flag on the session cookie; off only for plain-HTTP development.
@@ -92,7 +95,7 @@ const isPagePath = (url: string): boolean => {
   return !/\/\./.test(p) && !/\.[a-z0-9]*[a-z][a-z0-9]*$/i.test(p);
 };
 
-export async function buildApp({ sql, signOn, master, qualification = null, deviations = null, batches = null, trueBatchUses = [], cycles = null, training = null, sops = null, proofKey = randomBytes(32), logger = false, webRoot, cookieSecure = true, speech = null, advisor = null, publicBaseUrl = '', statusCacheMs = 0 }: AppOptions): Promise<FastifyInstance> {
+export async function buildApp({ sql, signOn, master, qualification = null, deviations = null, batches = null, trueBatchUses = [], cycles = null, training = null, sops = null, historian = null, proofKey = randomBytes(32), logger = false, webRoot, cookieSecure = true, speech = null, advisor = null, publicBaseUrl = '', statusCacheMs = 0 }: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger, trustProxy: true });
   app.decorate('cookieSecure', cookieSecure);
   app.decorate('publicBaseUrl', publicBaseUrl.replace(/\/+$/, ''));
@@ -105,6 +108,7 @@ export async function buildApp({ sql, signOn, master, qualification = null, devi
   app.decorate('cycles', cycles);
   app.decorate('training', training);
   app.decorate('sops', sops);
+  app.decorate('historian', historian);
   app.decorate('statusContext', (q: Sql | Tx = sql) => statusContext(q, master, qualification, trueBatchUses));
   // LB-18: one working-out of all statuses serves the requests that arrive while it runs, and is reused for
   // statusCacheMs unless something was written in the Logbook since (a write bumps `written`). Entries are always
@@ -202,6 +206,7 @@ declare module 'fastify' {
     cycles: SterileCycles | null;
     training: Training | null;
     sops: Sops | null;
+    historian: Historian | null;
     // What every status needs from master data and the Qualification product (platform D-24).
     statusContext: (q?: Sql | Tx) => Promise<StatusContext>;
     // LB-18: every item's status for display (Home, Logbooks), shared by concurrent requests and briefly reused.
