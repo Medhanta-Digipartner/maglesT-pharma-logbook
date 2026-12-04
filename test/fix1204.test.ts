@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Deviations } from '../server/overdue.js';
 import type { BatchChoice } from '../server/routes/batches.js';
 import { ROLE_PERMISSIONS } from '../server/auth.js';
-import { itemName } from '../server/master.js';
+import { itemName, placeOf } from '../server/master.js';
 import { plainIssues } from '../server/problems.js';
 import { addItem, call, directory, freshApp, login, proofFor, seedUser, type TestApp } from './helpers.js';
 import { batchGroups } from '../web/src/pages/EntryForm.js';
@@ -118,5 +118,24 @@ describe('LB-13: generated master-data names', () => {
     expect(itemName('Room INSP-1')).toBe('Room INSP-1');
     expect(itemName('Bin of granules')).toBe('Bin of granules');
     expect(itemName('Hot air oven')).toBe('Hot air oven');
+  });
+});
+
+describe('EQ-3: the location is the room code and its master-data name', () => {
+  it('placeOf joins code and name; the code alone when the room is unknown', () => {
+    const rooms = new Map([['rm-604', 'Wet chemistry']]);
+    expect(placeOf('RM-604', rooms)).toBe('RM-604 Wet chemistry');
+    expect(placeOf('RM-999', rooms)).toBe('RM-999');
+    expect(placeOf(null, rooms)).toBe('');
+  });
+
+  it('the item list, the item page and the search show "RM-604 Wet chemistry"', async () => {
+    await addItem(t, { code: 'RM-604', name: 'Wet chemistry', kind: 'area' });
+    const id = await addItem(t, { code: 'EQ3-OVN', name: 'Oven', location: 'RM-604' });
+    const list = await get('admin', '/api/equipment');
+    const row = (list.items ?? list).find((x: { id: number }) => x.id === id);
+    expect(row).toMatchObject({ location: 'RM-604 Wet chemistry', room: 'RM-604' });
+    const card = await get('admin', `/api/equipment/${id}/details`);
+    expect(card.equipment).toMatchObject({ location: 'RM-604 Wet chemistry', room: 'RM-604' });
   });
 });

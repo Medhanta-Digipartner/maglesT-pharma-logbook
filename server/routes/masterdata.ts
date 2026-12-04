@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Sql } from '../db.js';
 import { audit } from '../audit.js';
 import { parseId, requirePermission } from '../auth.js';
-import { addToLogbook, needsCalibrationOf, logbookItem, logbookItems, logbookProducts, retiredRoute, type LogbookItem, type MasterItem } from '../master.js';
+import { addToLogbook, needsCalibrationOf, placeOf, logbookItem, logbookItems, logbookProducts, retiredRoute, type LogbookItem, type MasterItem } from '../master.js';
 import { classify } from '../../shared/taxonomy.js';
 
 const siteBody = z.object({ name: z.string().trim().min(1).max(120), code: z.string().trim().min(1).max(20), reason: z.string().trim().min(1).max(500) });
@@ -55,7 +55,7 @@ export function masterDataRoutes(app: FastifyInstance, sql: Sql) {
   const qrUrlOf = (token: string) => `${app.publicBaseUrl}/e/${token}`;
   const view = (i: LogbookItem, rooms: Rooms = new Map()) => {
     const room = i.room ? rooms.get(i.room) : undefined;
-    return { id: i.id, itemId: i.itemId, code: i.code, name: i.name, kind: i.kind, location: i.room ?? '',
+    return { id: i.id, itemId: i.itemId, code: i.code, name: i.name, kind: i.kind, location: i.place, room: i.room ?? '',
       make: i.make, model: i.model, serial: i.serial, version: i.version, active: i.active, sterile: i.sterile, classified: i.classified,
       qrUrl: qrUrlOf(i.qrToken),
       ...i.care, needsCalibration: needsCalibrationOf(i),
@@ -87,11 +87,12 @@ export function masterDataRoutes(app: FastifyInstance, sql: Sql) {
       sql<{ item_id: string }[]>`select item_id::text from equipment where item_id is not null`]);
     const have = new Set(inLogbook.map((r) => r.item_id));
     const qual = app.qualification ? await app.qualification.statuses() : null;
+    const rooms = new Map(items.filter((m) => m.kind === 'area').map((m) => [m.code.toLowerCase(), m.name]));
     return {
       qualificationLinked: qual !== null,
       items: items.filter((m) => m.active && !have.has(m.itemId)).map((m) => {
         const q = qual?.get(m.itemId);
-        return { itemId: m.itemId, code: m.code, name: m.name, kind: m.kind, location: m.room ?? '', make: m.make, model: m.model, serial: m.serial,
+        return { itemId: m.itemId, code: m.code, name: m.name, kind: m.kind, location: placeOf(m.room, rooms), make: m.make, model: m.model, serial: m.serial,
           ...m.care, qualification: q?.status ?? (qual ? 'not_in_qualification' : null), nextReviewDue: q?.nextReviewDue ?? null,
           selectable: !qual || m.kind === 'instrument' || QUALIFIED.includes(q?.status ?? '') };
       }).sort((a, b) => a.code.localeCompare(b.code)),

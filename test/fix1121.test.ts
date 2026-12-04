@@ -124,7 +124,7 @@ describe('move to another room (D-84, D2)', () => {
     expect(e.signatures.map((g: { meaning: string }) => g.meaning)).toEqual(['performed']);
     // The Logbook has it in the new room now; master data still says RM-A, which the status says.
     const listed = (await call(t.app, c.qa!, 'GET', '/api/equipment')).json().find((i: { id: number }) => i.id === eq);
-    expect(listed.location).toBe('RM-B');
+    expect(listed).toMatchObject({ room: 'RM-B', location: 'RM-B Room B' });   // EQ-3: code and name
     const s = await status(eq);
     expect(s.room).toBe('RM-B');
     expect(s.warnings.some((w: string) => /^Moved to RM-B on .*; master data still shows RM-A: ask the master data editor to update it\.$/.test(w))).toBe(true);

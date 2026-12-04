@@ -91,7 +91,9 @@ export interface Equipment extends Care {
   kind: 'equipment' | 'instrument' | 'area';
   // Owner 2026-11-14: equipment, instrument, area, or an engineering system (utilities), from the classification.
   group?: 'equipment' | 'instrument' | 'area' | 'system';
+  // EQ-3: location = room code and name ("RM-604 Wet chemistry"); room = the room code alone.
   location: string;
+  room?: string;
   sterile: boolean;
   classified: boolean;
   needsCalibration: boolean;
@@ -332,6 +334,7 @@ export const STATE_LABEL: Record<string, [string, string]> = {
   cleaning_due: ['Cleaning overdue', 'chip-bad'],
   pm_overdue: ['PM overdue', 'chip-bad'],
   requalification_overdue: ['Requalification overdue', 'chip-bad'],
+  requalification_needed: ['Requalification needed', 'chip-bad'],
   not_qualified: ['Not qualified', 'chip-bad'],
   clean: ['Clean', 'chip-ok'],
   clean_expired: ['Clean expired', 'chip-warn'],

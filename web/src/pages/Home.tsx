@@ -36,7 +36,7 @@ const lifecycle = (s: EquipmentStatus) => ({
   breakdown: s.state === 'out_of_service',
   pmOver: Boolean(due(s, 'pm')?.overdue), pmDue: Boolean(due(s, 'pm')?.soon),
   calOver: CAL_BAD.includes(s.state) || Boolean(due(s, 'calibration')?.overdue), calDue: Boolean(due(s, 'calibration')?.soon),
-  rqOver: Boolean(due(s, 'requalification')?.overdue) || s.qualification === 'not_qualified' || s.qualification === 'requalification_needed' || s.state === 'not_qualified',
+  rqOver: Boolean(due(s, 'requalification')?.overdue) || s.qualification === 'not_qualified' || s.qualification === 'requalification_needed' || s.state === 'not_qualified' || s.state === 'requalification_needed',
   rqDue: Boolean(due(s, 'requalification')?.soon),
 });
 function sectionOf(s: EquipmentStatus): Section {

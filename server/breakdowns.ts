@@ -147,7 +147,7 @@ export async function breakdowns(q: Sql | Tx, items: LogbookItem[], from: Date, 
       and ${f.category ? q`e.data->>'failureCategory' = ${f.category}` : q`true`}
       and ${f.entryIds ? q`e.entry_id = any(${f.entryIds}::bigint[])` : q`true`}
     order by occurred_at desc, e.entry_id desc`;
-  const located = f.location ? rows.filter((r) => (byId.get(r.equipment_id)?.room ?? '').toLowerCase() === f.location!.toLowerCase()) : rows;
+  const located = f.location ? rows.filter((r) => [byId.get(r.equipment_id)?.room ?? '', byId.get(r.equipment_id)?.place ?? ''].some((x) => x.toLowerCase() === f.location!.toLowerCase())) : rows;
   const wos = new Map((located.length ? await q<{ id: number; number: string; status: string; entry_id: number }[]>`
     select id::int, number, status, entry_id::int from work_orders where entry_id = any(${located.map((r) => r.entry_id)}::bigint[])` : []).map((w) => [w.entry_id, w]));
   const list = located.map((r): Breakdown => {
@@ -160,7 +160,7 @@ export async function breakdowns(q: Sql | Tx, items: LogbookItem[], from: Date, 
       equipmentId: r.equipment_id,
       code: r.code,
       name: byId.get(r.equipment_id)?.name ?? r.code,
-      location: byId.get(r.equipment_id)?.room ?? '',
+      location: byId.get(r.equipment_id)?.place ?? '',
       occurredAt: r.occurred_at,
       repairStart: r.activity_start,
       repairEnd: r.activity_end,

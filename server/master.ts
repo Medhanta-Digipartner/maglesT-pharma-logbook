@@ -123,6 +123,15 @@ export interface LogbookItem extends MasterItem {
   movedAt: Date | null;
   // D-91: the item's opaque QR token (its logbook opens at <base>/e/<token>).
   qrToken: string;
+  // EQ-3: where it is, as people read it: the room code and its master-data name ("RM-604 Wet chemistry"); '' for a room.
+  place: string;
+}
+
+/** EQ-3: a room code with its master-data name ("RM-604 Wet chemistry"); the code alone when the room is unknown. */
+export function placeOf(room: string | null | undefined, rooms: Map<string, string>): string {
+  if (!room) return '';
+  const name = rooms.get(room.toLowerCase());
+  return name && name.toLowerCase() !== room.toLowerCase() ? `${room} ${name}` : room;
 }
 
 /**
@@ -142,12 +151,14 @@ export async function logbookItems(sql: Sql | Tx, master: Master, fetched?: Mast
     from entries e
     where e.logbook_type = 'room_move' and not exists (select 1 from entries x where x.supersedes = e.id)
     order by e.equipment_id, e.activity_start desc, e.id desc`).map((r) => [r.id, r]));
+  const rooms = new Map(items.filter((m) => m.kind === 'area').map((m) => [m.code.toLowerCase(), m.name]));
   return items.flatMap((m) => {
     const l = local.get(m.itemId);
     if (!l) return [];
     const mv = m.kind === 'area' ? undefined : moves.get(l.id);
     return [{ ...m, id: l.id, sterile: l.sterile, classified: l.classified, addedAt: l.created_at,
-      room: mv ? mv.to_room : m.room, masterRoom: m.room, movedAt: mv?.at ?? null, qrToken: l.qr_token }];
+      room: mv ? mv.to_room : m.room, masterRoom: m.room, movedAt: mv?.at ?? null, qrToken: l.qr_token,
+      place: placeOf(mv ? mv.to_room : m.room, rooms) }];
   }).sort((a, b) => a.code.localeCompare(b.code));
 }
 

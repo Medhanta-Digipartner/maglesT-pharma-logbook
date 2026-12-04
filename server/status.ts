@@ -10,7 +10,7 @@ export const PLANT_TZ = process.env.DISPLAY_TZ ?? 'Asia/Kolkata';
 // Equipment and area status (LB-05–08), computed from the latest entry versions. Nothing is stored:
 // the log is the single source of truth.
 
-export type StatusCode = 'in_use' | 'in_change_over' | 'sterile_expired' | 'dirty' | 'dirty_expired' | 'clean' | 'clean_expired' | 'cleaning_due' | 'pm_overdue' | 'requalification_overdue' | 'not_qualified' | 'out_of_service' | 'calibration_overdue' | 'calibration_failed' | 'not_calibrated' | 'available' | 'retired';
+export type StatusCode = 'in_use' | 'in_change_over' | 'sterile_expired' | 'dirty' | 'dirty_expired' | 'clean' | 'clean_expired' | 'cleaning_due' | 'pm_overdue' | 'requalification_overdue' | 'requalification_needed' | 'not_qualified' | 'out_of_service' | 'calibration_overdue' | 'calibration_failed' | 'not_calibrated' | 'available' | 'retired';
 
 /** PL-08: the blocker of an item retired (not active) in master data. */
 export const RETIRED = 'Not active in master data: not for use.';
@@ -678,7 +678,8 @@ export function deriveStatus(f: Facts): EquipmentStatus {
     }
     if (f.qual.status === 'not_qualified' || f.qual.status === 'requalification_needed') {
       blockers.push(f.qual.status === 'not_qualified' ? 'Not qualified: see EQUIP.' : 'Requalification needed: see EQUIP.');
-      duesState ??= 'not_qualified';
+      // EQ-2: the badge uses EQUIP's own status words.
+      duesState ??= f.qual.status === 'not_qualified' ? 'not_qualified' : 'requalification_needed';
     }
   }
 

@@ -165,7 +165,7 @@ async function card(sql: Sql, master: Master, id: number, ctx: StatusContext) {
   const [row] = await sql<{ created_at: Date }[]>`select created_at from equipment where id = ${id}`;
   const createdAt = row!.created_at;
   // Name, kind, room and active state are master data, read live (D-29).
-  const equipment = { id, code: item.code, name: item.name, kind: item.kind, location: item.room ?? '', sterile: item.sterile,
+  const equipment = { id, code: item.code, name: item.name, kind: item.kind, location: item.place, room: item.room ?? '', sterile: item.sterile,
     classified: item.classified, ...item.care, needsCalibration: needsCalibrationOf(item), active: item.active,
     make: item.make, model: item.model, serial: item.serial, createdAt };
   const versions = await detailsVersions(sql, id);

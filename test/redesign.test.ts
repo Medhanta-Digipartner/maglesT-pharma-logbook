@@ -192,7 +192,12 @@ describe('dues from master data and the Qualification product (owner, slide 4 an
     const refused = await entry('op1', id, { logbookType: 'equipment_use', activityStart: now(), productId: product, batch: 'B2', data: { stage: 'S' } });
     expect(refused.json().problems.join(' ')).toMatch(/Requalification overdue since/);
     qualify(m, 'requalification_needed', day(100));
-    expect((await status(id)).blockers.join(' ')).toMatch(/Requalification needed/);
+    s = await status(id);
+    expect(s.blockers.join(' ')).toMatch(/Requalification needed/);
+    // EQ-2: the badge says what EQUIP says ("Requalification needed"), not "Not qualified".
+    expect(s.state).toBe('requalification_needed');
+    qualify(m, 'not_qualified', null);
+    expect((await status(id)).state).toBe('not_qualified');
   });
 });
 

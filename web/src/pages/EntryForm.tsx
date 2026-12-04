@@ -435,7 +435,7 @@ export function EntryForm({
             <label>To room (from master data)
               <select value={String(data.toRoom ?? '')} onChange={(e) => set('toRoom', e.target.value)}>
                 <option value="">Choose the room…</option>
-                {rooms.filter((r) => correcting || r.code !== equipment.location).map((r) => <option key={r.code} value={r.code}>{r.code} · {r.name}</option>)}
+                {rooms.filter((r) => correcting || r.code !== (equipment.room ?? equipment.location)).map((r) => <option key={r.code} value={r.code}>{r.code} · {r.name}</option>)}
               </select>
             </label>
           </>
