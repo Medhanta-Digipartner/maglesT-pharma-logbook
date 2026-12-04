@@ -19,6 +19,11 @@ import { HistorianOff, planDescription, remainingText, signalText, type Historia
 
 const RAISE = 'logbook.workorder.raise' as const;
 const DO = 'logbook.workorder.do' as const;
+
+/** R10-3: an admin or system account (e.g. the demo's super admin) holds both drafting and approving the Logbook settings,
+ * duties a real person never holds together; such an account is not offered as the person who does a work order. */
+export const adminAccount = (permissions: readonly string[]) =>
+  permissions.includes('logbook.settings.draft') && permissions.includes('logbook.settings.approve');
 const CLOSE = 'logbook.workorder.close' as const;
 const KINDS = ['breakdown', 'preventive', 'calibration', 'other'] as const;
 const STATUSES = ['open', 'in_progress', 'done', 'closed'] as const;
@@ -100,12 +105,15 @@ export function workOrderRoutes(app: FastifyInstance, sql: Sql) {
 
   // The people who can be given a work order: LB-15 (fix round 3 Dec 2026) the active people of this Logbook who hold
   // logbook.workorder.do, as core gave it at their last sign-on (or in a session now), not everyone who ever signed on.
+  // R10-3 (fix round 4 Dec 2026): admin accounts are left out too (see adminAccount).
   const people = async () =>
-    (await sql<{ id: number; name: string }[]>`select u.id::int, u.full_name as name from users u
-      where u.active and (exists (select 1 from sessions s where s.user_id = u.id and ${DO} = any(s.permissions))
-        or coalesce((select a.new_value->'permissions' ? ${DO} from audit_log a
-          where a.object_type = 'user' and a.object_id = u.id::text and a.action = 'login' order by a.at desc, a.id desc limit 1), false))
-      order by u.full_name`);
+    (await sql<{ id: number; name: string; now: string[]; last: string[] }[]>`select u.id::int, u.full_name as name,
+        coalesce((select array_agg(distinct p) from sessions s, unnest(s.permissions) p where s.user_id = u.id), '{}') as now,
+        coalesce((select case when jsonb_typeof(a.new_value->'permissions') = 'array' then array(select jsonb_array_elements_text(a.new_value->'permissions')) end
+          from audit_log a where a.object_type = 'user' and a.object_id = u.id::text and a.action = 'login' order by a.at desc, a.id desc limit 1), '{}') as last
+      from users u where u.active order by u.full_name`)
+      .filter((u) => (u.now.includes(DO) || u.last.includes(DO)) && !adminAccount([...u.now, ...u.last]))
+      .map(({ id, name }) => ({ id, name }));
   app.get('/api/workorders/people', { preHandler: requirePermission() }, people);
 
   app.get<{ Querystring: { status?: string; equipmentId?: string; overdue?: string } }>('/api/workorders', { preHandler: requirePermission() }, async (req, reply) => {
