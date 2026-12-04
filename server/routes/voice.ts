@@ -8,6 +8,7 @@ import { parseId, requirePermission } from '../auth.js';
 import { mayRecord } from '../entries.js';
 import { VOICE_LANGUAGES, typeByKey, type LogbookSettings } from '../logbook-types.js';
 import { settingsInForce } from './settings.js';
+import { plainIssues } from '../problems.js';
 import {
   AUDIO_TYPES, MAX_AUDIO_BYTES, MAX_CLIP_MS, SpeechError, VOICE_COLS, VOICE_FIELDS, VOICE_STATEMENT, draftHash, rateLimiter,
   type ConfirmationRow, type SpeechProvider, type VoiceNoteRow,
@@ -53,7 +54,7 @@ export function voiceRoutes(app: FastifyInstance, sql: Sql, speech: SpeechProvid
 
   app.post('/api/voice-notes', { preHandler: requirePermission('logbook.voice_note.record'), bodyLimit: 3_000_000 }, async (req, reply) => {
     const body = noteBody.safeParse(req.body);
-    if (!body.success) return reply.code(400).send({ error: 'invalid_request', problems: body.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`) });
+    if (!body.success) return reply.code(400).send({ error: 'invalid_request', problems: plainIssues(body.error.issues, req.body) });
     const b = body.data;
     const user = req.user!;
     const refuse = (status: number, error: string, message: string) => reply.code(status).send({ error, problems: [message] });

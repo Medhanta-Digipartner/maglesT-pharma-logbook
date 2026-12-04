@@ -165,7 +165,12 @@ export function scheduleOverdue(sql: Sql, master: Master, qualification: Qualifi
 // ---- The deviation numbers, read back from Deviations (report.deviation_v1, platform link).
 
 export interface RaisedDeviation { number: string; status: string }
-export interface Deviations { bySource(prefix: string): Promise<Map<string, RaisedDeviation>> }
+export interface PickedDeviation { number: string; title: string; status: string }
+export interface Deviations {
+  bySource(prefix: string): Promise<Map<string, RaisedDeviation>>;
+  /** LB-7 (fix round 4 Dec 2026): the deviations a reference may be picked from: open ones, and those of the last 180 days. */
+  recent?(): Promise<PickedDeviation[]>;
+}
 
 export function sqlDeviations(q: Sql): Deviations {
   return {
@@ -174,6 +179,14 @@ export function sqlDeviations(q: Sql): Deviations {
         select distinct on (source_ref) source_ref, number, status from report.deviation_v1
         where source_ref like ${prefix + '%'} order by source_ref, number`;
       return new Map(rows.map((r) => [r.source_ref, { number: r.number, status: r.status }]));
+    },
+    async recent() {
+      return q<PickedDeviation[]>`
+        select number, coalesce(title, '') as title, status from (
+          select distinct on (number) number, title, status, opened_at from report.deviation_v1
+          where status not in ('closed', 'rejected', 'cancelled') or opened_at > now() - interval '180 days'
+          order by number, read_at desc nulls last) d
+        order by opened_at desc nulls last, number desc limit 200`;
     },
   };
 }

@@ -10,7 +10,7 @@ import { parseId, requirePermission, type SessionUser } from '../auth.js';
 import { LOGBOOK_TYPES, typeByKey, type LogbookSettings } from '../logbook-types.js';
 import { DATA_SCHEMAS, REPORTED_FIELDS, checkData, correctCodes, mayCorrect, mayRecord, recordCode, performerSigns, verificationNeeded, type EntryContext, type EquipmentInfo } from '../entries.js';
 import { logbookItem, logbookProducts, retiredRoute, type LogbookItem, type Master } from '../master.js';
-import { ENTRY_FIELD_LABEL } from '../labels.js';
+import { plainIssues } from '../problems.js';
 import { SignError, authenticateSigner, contentHash, proofOnly, sign, signBody } from '../signatures.js';
 import { settingsInForce } from './settings.js';
 import { antibioticBlocker, plantTime, reservationText, statusOf, type EquipmentStatus } from '../status.js';
@@ -138,8 +138,8 @@ const FIELD_PROBLEM: Record<string, string> = {
   'signature.proof': 'Sign again: confirm your password in the sign window.',
   proof: 'Sign again: confirm your password in the sign window.',
 };
-function invalid(reply: FastifyReply, issues: z.ZodIssue[] = []) {
-  const problems = [...new Set(issues.map((i) => FIELD_PROBLEM[i.path.join('.')] ?? `${i.path.join('.') || 'request'}: ${i.message}`))];
+function invalid(reply: FastifyReply, issues: z.ZodIssue[] = [], raw: unknown = undefined) {
+  const problems = [...new Set(issues.flatMap((i) => FIELD_PROBLEM[i.path.join('.')] ?? plainIssues([i], raw)))];
   return reply.code(400).send({ error: 'invalid_request', problems });
 }
 
@@ -378,14 +378,7 @@ async function loadEquipment(tx: Tx, id: number): Promise<EquipmentInfo> {
 
 // LB-2 (fix round 3 Dec 2026): a refused field in plain words, by its label on the form, never the raw rule.
 export function plainProblems(raw: Record<string, unknown>, issues: z.ZodIssue[]): string[] {
-  return [...new Set(issues.map((i) => {
-    const key = String(i.path[0] ?? '');
-    const label = ENTRY_FIELD_LABEL[key] ?? key.replace(/([a-z])([A-Z])/g, (_m, a: string, b: string) => `${a} ${b.toLowerCase()}`).replace(/^\w/, (c) => c.toUpperCase());
-    const v = raw[key];
-    if (!key) return 'Some information is missing or not valid.';
-    if (v === undefined || v === null || (typeof v === 'string' && !v.trim())) return `Fill ${label}.`;
-    return key === 'nextDue' ? `${label}: give a real date.` : `${label}: not valid.`;
-  }))];
+  return plainIssues(issues, raw);
 }
 
 function validate(type: string, raw: Record<string, unknown>, settings: LogbookSettings, eq: EquipmentInfo, start: Date, ctx: EntryContext) {
@@ -433,7 +426,7 @@ export function entryRoutes(app: FastifyInstance, sql: Sql) {
   app.post<{ Params: { id: string } }>('/api/equipment/:id/entries', anyUser, async (req, reply) => {
     const equipmentId = parseId(req.params.id);
     const body = createBody.safeParse(req.body);
-    if (equipmentId === null || !body.success) return invalid(reply, body.error?.issues);
+    if (equipmentId === null || !body.success) return invalid(reply, body.error?.issues, req.body);
     const b = body.data;
     const user = req.user!;
     const type = typeByKey(b.logbookType);
@@ -574,7 +567,7 @@ export function entryRoutes(app: FastifyInstance, sql: Sql) {
   app.post<{ Params: { id: string } }>('/api/entries/:id/complete', anyUser, async (req, reply) => {
     const id = parseId(req.params.id);
     const body = completeBody.safeParse(req.body);
-    if (id === null || !body.success) return invalid(reply, body.error?.issues);
+    if (id === null || !body.success) return invalid(reply, body.error?.issues, req.body);
     const b = body.data;
     const user = req.user!;
     try {
@@ -647,7 +640,7 @@ export function entryRoutes(app: FastifyInstance, sql: Sql) {
   app.post<{ Params: { id: string } }>('/api/entries/:id/correct', anyUser, async (req, reply) => {
     const id = parseId(req.params.id);
     const body = correctBody.safeParse(req.body);
-    if (id === null || !body.success) return invalid(reply, body.error?.issues);
+    if (id === null || !body.success) return invalid(reply, body.error?.issues, req.body);
     const b = body.data;
     const user = req.user!;
     try {
@@ -745,7 +738,7 @@ export function entryRoutes(app: FastifyInstance, sql: Sql) {
   app.post<{ Params: { id: string } }>('/api/entries/:id/verify', { preHandler: requirePermission('logbook.entry.verify') }, async (req, reply) => {
     const id = parseId(req.params.id);
     const body = verifyBody.safeParse(req.body);
-    if (id === null || !body.success) return invalid(reply, body.error?.issues);
+    if (id === null || !body.success) return invalid(reply, body.error?.issues, req.body);
     const user = req.user!;
     try {
       const signer = await authenticateSigner(sql, app.proofKey, user, body.data, { objectType: 'entry', objectId: id, meaning: 'verified', needs: ['logbook.entry.verify'] });
@@ -795,7 +788,7 @@ export function entryRoutes(app: FastifyInstance, sql: Sql) {
     const id = parseId(req.params.id);
     const checkOnly = req.query.check === '1';
     const body = signBody.safeParse(req.body);
-    if (id === null || (!checkOnly && !body.success)) return invalid(reply, body.error?.issues);
+    if (id === null || (!checkOnly && !body.success)) return invalid(reply, body.error?.issues, req.body);
     try {
       const [peek] = await sql.unsafe<EntryRow[]>(`select ${ENTRY_COLS} from entries e where id = $1 and not exists (select 1 from entries x where x.supersedes = e.id)`, [id]);
       if (!peek) throw new EntryError(409, 'not_latest_version', ['This version has been replaced; open the latest version.']);

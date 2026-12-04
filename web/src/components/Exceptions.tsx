@@ -10,7 +10,11 @@ export interface Exception {
   deviation: { number: string; status: string } | null;
 }
 // LB-4: the true counts and one page of the list (waiting first, oldest first; then the decided, newest first).
-export interface Overdue { linked: boolean; mayDecide: boolean; waiting: number; decided: number; total: number; offset: number; limit: number; events: Exception[] }
+export interface Overdue { linked: boolean; mayDecide: boolean; waiting: number; decided: number; show?: OverdueShow | 'all'; total: number; offset: number; limit: number; events: Exception[] }
+// LB-4, LB-17 (fix round 4 Dec 2026): Home shows one group at a time, "Waiting" (oldest first) or "Decided" (newest first).
+export type OverdueShow = 'waiting' | 'decided';
+/** The group Home opens on: the waiting ones while there are any, else the decided ones. */
+export const firstShow = (d: Pick<Overdue, 'waiting' | 'show'>): OverdueShow => (d.show === 'waiting' || d.show === 'decided' ? d.show : d.waiting > 0 ? 'waiting' : 'decided');
 export const OVERDUE_PAGE = 25;
 
 const DEV_STEP: Record<string, string> = { classification: 'awaiting QA classification', approval: 'awaiting approval', investigation: 'under investigation',
@@ -30,15 +34,28 @@ export function Exceptions({ data, onOpen, onChanged }: { data: Overdue; onOpen:
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   // LB-4, LB-17: the first page comes with Home; "Show more" adds the next pages (no cut at 200, no 30,000 px page).
+  // "Waiting" and "Decided" each list their own group, so a decided one (with its DEV number) is reachable at once.
+  const [view, setView] = useState<OverdueShow>(firstShow(data));
+  const [page, setPage] = useState<Overdue>(data);
   const [more, setMore] = useState<Exception[]>([]);
   const [busy, setBusy] = useState(false);
-  useEffect(() => setMore([]), [data]);
-  const events = [...data.events, ...more];
+  useEffect(() => { setPage(data); setMore([]); setView(firstShow(data)); }, [data]);
+  const events = [...page.events, ...more];
   const waiting = data.waiting;
+  const pick = async (v: OverdueShow) => {
+    setView(v);
+    setError('');
+    if (page.show === v) return;
+    setBusy(true);
+    try {
+      setPage(await api<Overdue>('GET', `/api/overdue?show=${v}&limit=${OVERDUE_PAGE}`));
+      setMore([]);
+    } catch (err) { setError((err as Error).message); } finally { setBusy(false); }
+  };
   const showMore = async () => {
     setBusy(true);
     try {
-      const next = await api<Overdue>('GET', `/api/overdue?offset=${data.offset + events.length}&limit=${OVERDUE_PAGE}`);
+      const next = await api<Overdue>('GET', `/api/overdue?show=${view}&offset=${page.offset + events.length}&limit=${OVERDUE_PAGE}`);
       setMore([...more, ...next.events]);
     } catch (err) { setError((err as Error).message); } finally { setBusy(false); }
   };
@@ -55,13 +72,19 @@ export function Exceptions({ data, onOpen, onChanged }: { data: Overdue; onOpen:
 
   return (
     <section className="dash-panel" aria-label="Missed limits">
-      <div className="panel-head"><h2>Missed limits (exceptions)</h2>{waiting > 0 && <span className="pill bad">{waiting} waiting</span>}
-        <span className="pill" title="decided in the last 90 days">{data.decided} decided</span></div>
+      <div className="panel-head"><h2>Missed limits (exceptions)</h2>
+        <div className="seg" role="group" aria-label="Show">
+          <button aria-pressed={view === 'waiting'} className={view === 'waiting' ? 'on' : ''} disabled={busy} onClick={() => void pick('waiting')}>
+            Waiting <span className={`pill ${waiting > 0 ? 'bad' : ''}`}>{waiting}</span></button>
+          <button aria-pressed={view === 'decided'} className={view === 'decided' ? 'on' : ''} disabled={busy} title="decided in the last 90 days" onClick={() => void pick('decided')}>
+            Decided <span className="pill">{data.decided}</span></button>
+        </div></div>
       <p className="muted small">Each missed limit is closed here (reason and e-signature) or sent to DIVE{data.mayDecide ? '' : ', by a person who may decide exceptions'}.</p>
       {error && <p className="error">{error}</p>}
       <table className="plain-table">
         <thead><tr><th>Item</th><th>Missed limit</th><th>Ran out</th><th>Decision</th></tr></thead>
-        <tbody>{events.map((e) => (
+        <tbody>{!events.length && <tr><td colSpan={4} className="muted">{view === 'waiting' ? 'Nothing waiting for a decision.' : 'Nothing decided in the last 90 days.'}</td></tr>}
+          {events.map((e) => (
           <tr key={e.id}>
             <td><button className="link" onClick={() => onOpen(e.equipmentId)}><strong>{e.code}</strong></button> {e.name}</td>
             <td>{e.label}</td><td>{plantTime(e.dueAt)}</td>
@@ -76,8 +99,8 @@ export function Exceptions({ data, onOpen, onChanged }: { data: Overdue; onOpen:
             </td>
           </tr>))}</tbody>
       </table>
-      <p className="show-more muted">Showing {events.length} of {data.total}.{' '}
-        {events.length < data.total && <button disabled={busy} onClick={() => void showMore()}>Show more ({Math.min(OVERDUE_PAGE, data.total - events.length)} of {data.total - events.length} more)</button>}</p>
+      <p className="show-more muted">Showing {events.length} of {page.total}.{' '}
+        {events.length < page.total && <button disabled={busy} onClick={() => void showMore()}>Show more ({Math.min(OVERDUE_PAGE, page.total - events.length)} of {page.total - events.length} more)</button>}</p>
       {closing && (
         <SignDialog meaning="closed" what={`Close the missed limit of ${closing.code} here, without a deviation: ${closing.title}`}
           onCancel={() => setClosing(null)}

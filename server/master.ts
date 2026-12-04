@@ -80,13 +80,17 @@ const isCut = (e: unknown) => {
     'CONNECTION_ENDED', 'CONNECTION_DESTROYED'].includes(code) || code.startsWith('08');
 };
 
+/** LB-13 (fix round 4 Dec 2026): a generated master-data name "<Type> of <ROOM-CODE>" ("Balance of BL-BLEND") reads as
+ * type and code ("Balance BL-BLEND"); every other name is shown as master data has it. */
+export const itemName = (name: string) => name.replace(/^(.+?) of ([A-Z0-9][A-Z0-9_-]*)$/, '$1 $2');
+
 /** Reads master_data's views; a cut link throws ConnectionOff and nothing is served from a copy (platform D-02). */
 export function sqlMaster(md: Sql): Master {
   const read = async <T>(q: () => Promise<T>) => {
     try { return await q(); } catch (e) { if (isCut(e)) throw new ConnectionOff(); throw e; }
   };
   const row = (kind: Kind) => (r: Record<string, unknown>): MasterItem => ({
-    itemId: r.id as string, code: r.code as string, name: r.name as string, version: r.version as number, active: r.active as boolean, kind,
+    itemId: r.id as string, code: r.code as string, name: itemName(r.name as string), version: r.version as number, active: r.active as boolean, kind,
     room: (r.room_code as string | null) ?? null, make: (r.make as string | null) ?? null, model: (r.model as string | null) ?? null,
     serial: (r.serial as string | null) ?? null, needsCalibration: Boolean(r.needs_calibration),
     care: careOf(r.j as Record<string, unknown> | null, kind),

@@ -7,6 +7,7 @@ import { ConnectionOff, logbookItems, logbookProducts, type Master } from '../ma
 import { SignError, authenticateSigner, canonical, contentHash, sign, signBody } from '../signatures.js';
 import { ENTRY_COLS, hashOf, present, type EntryRow } from './entries.js';
 import { PLANT_TZ } from '../status.js';
+import { plainIssues } from '../problems.js';
 
 // Periods are whole plant-local days, at most MAX_PERIOD_DAYS long (review S5-3/6).
 export const MAX_PERIOD_DAYS = 400;
@@ -122,7 +123,7 @@ export function reviewRoutes(app: FastifyInstance, sql: Sql) {
   app.get<{ Params: { id: string }; Querystring: Record<string, string> }>('/api/equipment/:id/period', reviewers, async (req, reply) => {
     const id = parseId(req.params.id);
     const q = periodQuery.safeParse(req.query);
-    if (id === null || !q.success) return reply.code(400).send({ error: 'invalid_request', problems: q.error?.issues.map((i) => i.message) });
+    if (id === null || !q.success) return reply.code(400).send({ error: 'invalid_request', problems: plainIssues(q.error?.issues, req.query) });
     const { from, to } = await plantRange(sql, q.data.fromDay, q.data.toDay);
     const versions = await periodVersions(sql, id, from, to);
     const latest = versions.filter((v) => isLatest(v, versions));

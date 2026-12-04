@@ -5,6 +5,7 @@ import { audit } from '../audit.js';
 import { parseId, requirePermission } from '../auth.js';
 import { authenticateSigner, contentHash, sign, signBody, SignError } from '../signatures.js';
 import { DECISION_LABEL, exceptionContent, OVERDUE_LABEL, SOURCE_PREFIX, type Decision, type Deviations, type ExceptionRow } from '../overdue.js';
+import { plainIssues } from '../problems.js';
 
 // Owner 2026-11-12 (D-37): the missed limits, with the deviation number once Deviations has filed one (read live from
 // Deviations' report.deviation_v1; "not linked" without the link).
@@ -43,13 +44,17 @@ export function overdueRoutes(app: FastifyInstance, sql: Sql) {
   // The last 90 days, and every one still waiting for a decision whatever its age. LB-4 (fix round 3 Dec 2026): no cut at
   // 200 rows: the true counts, and the list in pages (waiting first, oldest first, so the oldest is never hidden; then
   // the decided ones, newest first), `offset` and `limit` (at most 200) choosing the page.
-  app.get<{ Querystring: { offset?: string; limit?: string } }>('/api/overdue', { preHandler: requirePermission() }, async (req) => {
+  // LB-4, LB-17 (fix round 4 Dec 2026): `show` = waiting | decided picks one group (the history card points to the decided
+  // ones on Home); without it, both groups as above.
+  app.get<{ Querystring: { offset?: string; limit?: string; show?: string } }>('/api/overdue', { preHandler: requirePermission() }, async (req) => {
     const offset = Math.max(0, Math.min(1_000_000, Number.parseInt(req.query.offset ?? '0', 10) || 0));
     const limit = Math.max(1, Math.min(200, Number.parseInt(req.query.limit ?? '50', 10) || 50));
-    const scope = `where o.detected_at > now() - make_interval(days => $1) or d.id is null`;
+    const show = req.query.show === 'waiting' || req.query.show === 'decided' ? req.query.show : 'all';
+    const scope = `where (o.detected_at > now() - make_interval(days => $1) or d.id is null)`;
+    const group = show === 'waiting' ? ' and d.id is null' : show === 'decided' ? ' and d.id is not null' : '';
     const [counts] = await sql.unsafe<{ waiting: number; decided: number }[]>(`select count(*) filter (where d.id is null)::int as waiting,
       count(*) filter (where d.id is not null)::int as decided from overdue_events o left join overdue_decisions d on d.event_id = o.id ${scope}`, [DAYS]);
-    const rows = await sql.unsafe<Row[]>(`${ROWS} ${scope}
+    const rows = await sql.unsafe<Row[]>(`${ROWS} ${scope}${group}
       order by (d.id is null) desc, case when d.id is null then o.due_at end asc, o.detected_at desc, o.id desc offset $2 limit $3`, [DAYS, offset, limit]);
     let raised: Map<string, { number: string; status: string }> | null = null;
     let linkError = false;
@@ -59,7 +64,8 @@ export function overdueRoutes(app: FastifyInstance, sql: Sql) {
     return {
       linked: app.deviations !== null && !linkError,
       mayDecide: req.user!.permissions.includes(DECIDE),
-      waiting: counts!.waiting, decided: counts!.decided, total: counts!.waiting + counts!.decided, offset, limit,
+      waiting: counts!.waiting, decided: counts!.decided, show,
+      total: show === 'waiting' ? counts!.waiting : show === 'decided' ? counts!.decided : counts!.waiting + counts!.decided, offset, limit,
       events: rows.map((r) => ({ ...present(r), deviation: raised?.get(`${SOURCE_PREFIX}${r.id}`) ?? null })),
     };
   });
@@ -72,7 +78,7 @@ export function overdueRoutes(app: FastifyInstance, sql: Sql) {
   app.post<{ Params: { id: string } }>('/api/overdue/:id/close', { preHandler: requirePermission(DECIDE) }, async (req, reply) => {
     const id = parseId(req.params.id);
     const body = closeBody.safeParse(req.body);
-    if (id === null || !body.success) return reply.code(400).send({ error: 'invalid_request', problems: body.error?.issues.map((i) => i.message) ?? [] });
+    if (id === null || !body.success) return reply.code(400).send({ error: 'invalid_request', problems: plainIssues(body.error?.issues, req.body, { reason: 'Reason' }) });
     const e = await event(id);
     if (!e) return reply.code(404).send({ error: 'not_found' });
     if (e.decision) return taken(reply);

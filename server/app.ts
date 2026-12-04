@@ -37,6 +37,7 @@ import { workOrderRoutes } from './routes/workorders.js';
 import { allStatuses, statusContext, type EquipmentStatus, type StatusContext } from './status.js';
 import { refreshStatus } from './item-status.js';
 import { hasEncodedUnreserved, isApiUrl } from './path-gate.js';
+import { pickListRoutes } from './routes/picklists.js';
 
 // D-45: a write that can change an item's status (a new entry, completing, correcting, verifying or releasing one).
 // D-85: a reservation made or cancelled is published at once too.
@@ -173,6 +174,7 @@ export async function buildApp({ sql, signOn, master, qualification = null, devi
   workOrderRoutes(app, sql);
   dashboardRoutes(app, sql);
   trainingRoutes(app, sql);
+  pickListRoutes(app, sql);
 
   // In production the built web UI is served from the same process.
   const root = webRoot ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web');

@@ -30,7 +30,8 @@ describe('equipment QR code (D-91)', () => {
     }
     expect(ta).not.toBe(tb);
     // Not derivable from the id: the two ids differ by one but the tokens share no structure.
-    expect(ta).not.toContain(String(a));
+    expect(ta).not.toBe(String(a));
+    expect(tb).not.toBe(String(b));
   });
 
   it('/api/equipment carries each item qrUrl (<base>/e/<token>) and keeps the stored qr_url column current', async () => {

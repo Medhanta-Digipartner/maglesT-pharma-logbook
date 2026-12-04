@@ -187,8 +187,18 @@ export function EntryForm({
   // LB-11: a new change over comes from the batch that used the item last, when the batch records list it.
   useEffect(() => {
     if (type !== 'change_over' || correcting || !lastBatch || !batchList?.linked) return;
-    if (batchList.batches.some((b) => b.batchNumber === lastBatch && b.onThisItem)) setData((d) => (d.fromBatch ? d : { ...d, fromBatch: lastBatch }));
+    // LB-11 (fix round 4 Dec 2026): the item's last batch is picked whether or not the batch records' recent list has it.
+    setData((d) => (d.fromBatch ? d : { ...d, fromBatch: lastBatch }));
   }, [batchList, lastBatch, type, correcting]);
+  // LB-7 (fix round 4 Dec 2026): deviation numbers from DIVE and the agents / lots recorded before, offered in the boxes.
+  const [picks, setPicks] = useState<Record<string, { value: string; label: string }[]>>({});
+  const pickFields = Object.keys(EMPTY[type] ?? {}).filter((k) => PICK_FIELDS.includes(k));
+  useEffect(() => {
+    if (!pickFields.length) return;
+    api<Record<string, { value: string; label: string }[]>>('GET', '/api/pick-lists').then(setPicks).catch(() => setPicks({}));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [type]);
+  const listFor = (k: string) => (picks[k]?.length ? `pick-${k}` : undefined);
   const [reason, setReason] = useState('');
   const [problems, setProblems] = useState<string[]>([]);
   // Voice-note drafts per field, with the text the field had before; signed on save (D-26).
@@ -326,7 +336,8 @@ export function EntryForm({
         )}
         {type === 'equipment_use' && linkedBatches && (
           <>
-            <BatchSelect label="Batch (from the batch records)" value={batch} onChange={setBatch} batches={linkedBatches} inProductionOnly />
+            <BatchSelect label="Batch (from the batch records)" value={batch} onChange={setBatch} batches={linkedBatches} inProductionOnly
+              product={linkedBatches.find((b) => b.batchNumber === lastBatch)?.productCode ?? null} />
             <p className="muted batch-product">Product: <strong>{chosen ? joinParts([chosen.productCode, chosen.productName]) || '—' : '—'}</strong>
               {chosen && joinParts([chosen.strength, chosen.status.replaceAll('_', ' ').toLowerCase()]).replace(/^(?=.)/, ' · ')}</p>
           </>
@@ -334,9 +345,9 @@ export function EntryForm({
         {type === 'change_over' && linkedBatches && (
           <>
             {/* LB-11: the batches that used this item or its room, newest first; the last one is picked already. */}
-            <BatchSelect label="From batch" value={String(data.fromBatch ?? '')} onChange={(v) => set('fromBatch', v)} usedOnly
-              batches={[...linkedBatches].sort((a, b) => (b.issuedAt ?? '').localeCompare(a.issuedAt ?? '') || b.batchNumber.localeCompare(a.batchNumber))} />
-            <BatchSelect label="To batch" value={String(data.toBatch ?? '')} onChange={(v) => set('toBatch', v)} batches={linkedBatches} inProductionOnly />
+            <BatchSelect label="From batch" value={String(data.fromBatch ?? '')} onChange={(v) => set('fromBatch', v)} usedOnly batches={linkedBatches} last={lastBatch} />
+            <BatchSelect label="To batch" value={String(data.toBatch ?? '')} onChange={(v) => set('toBatch', v)} batches={linkedBatches} inProductionOnly
+              product={linkedBatches.find((b) => b.batchNumber === data.fromBatch)?.productCode ?? null} />
           </>
         )}
         {type === 'change_over' && batchList?.linked && batchTyped && (
@@ -373,7 +384,7 @@ export function EntryForm({
         {type === 'maintenance' ? (
           <MaintenanceFields data={data} set={set} setData={setData} equipment={equipment} occurredLocal={occurredLocal} setOccurredLocal={setOccurredLocal}
             reportedLocked={Boolean(completing)} start={start} setStart={setStart} end={end} setEnd={setEnd} showEnd={showEnd}
-            newEntry={!correcting && !completing} repairEnded={repairEnded} setRepairEnded={setRepairEnded} voiceSlot={voiceSlot} />
+            newEntry={!correcting && !completing} repairEnded={repairEnded} setRepairEnded={setRepairEnded} voiceSlot={voiceSlot} picks={picks} />
         ) : (
           <>
             <label>{type === 'equipment_use' ? 'Start of use' : HAS_END.has(type) ? 'Start' : 'Date and time'}<input type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} /></label>
@@ -460,8 +471,9 @@ export function EntryForm({
             <Fragment key={k}>
               <label>
                 {label}
-                {long ? <textarea value={String(data[k] ?? '')} onChange={(e) => set(k, e.target.value)} /> : <input value={String(data[k] ?? '')} onChange={(e) => set(k, e.target.value)} />}
+                {long ? <textarea value={String(data[k] ?? '')} onChange={(e) => set(k, e.target.value)} /> : <input value={String(data[k] ?? '')} onChange={(e) => set(k, e.target.value)} list={listFor(k)} />}
               </label>
+              <PickList id={listFor(k)} choices={picks[k]} />
               {voiceSlot(k)}
             </Fragment>
           ),
@@ -508,8 +520,9 @@ export function EntryForm({
 // Maintenance and breakdown fields (S9, D-25): the report (when it occurred, what failed), the repair
 // times, and what was done and used.
 function MaintenanceFields({
-  data, set, setData, equipment, occurredLocal, setOccurredLocal, reportedLocked, start, setStart, end, setEnd, showEnd, newEntry, repairEnded, setRepairEnded, voiceSlot,
+  data, set, setData, equipment, occurredLocal, setOccurredLocal, reportedLocked, start, setStart, end, setEnd, showEnd, newEntry, repairEnded, setRepairEnded, voiceSlot, picks = {},
 }: {
+  picks?: Record<string, { value: string; label: string }[]>;
   data: Data;
   set: (k: string, v: unknown) => void;
   setData: (d: Data) => void;
@@ -530,14 +543,16 @@ function MaintenanceFields({
   const breakdown = data.kind === 'breakdown';
   const parts = (data.parts ?? []) as Part[];
   const setPart = (i: number, k: keyof Part, v: string) => set('parts', parts.map((p, j) => (j === i ? { ...p, [k]: v } : p)));
+  const listFor = (k: string) => (picks[k]?.length ? `pick-${k}` : undefined);
   const text = (k: string, label: string, long = false, locked = false) => (
     <Fragment key={k}>
       <label>
         {label}
         {long
           ? <textarea value={String(data[k] ?? '')} onChange={(e) => set(k, e.target.value)} disabled={locked} />
-          : <input value={String(data[k] ?? '')} onChange={(e) => set(k, e.target.value)} disabled={locked} />}
+          : <input value={String(data[k] ?? '')} onChange={(e) => set(k, e.target.value)} disabled={locked} list={locked ? undefined : listFor(k)} />}
       </label>
+      {!locked && <PickList id={listFor(k)} choices={picks[k]} />}
       {!locked && voiceSlot(k)}
     </Fragment>
   );
@@ -677,27 +692,53 @@ function RequalificationFields({ data, setData, equipment }: { data: Data; setDa
 }
 
 // Owner 2026-11-12: a batch is chosen from the batch records; batches using this item come first.
-export function BatchSelect({ label, value, onChange, batches, inProductionOnly = false, usedOnly = false }: {
+// LB-11 (fix round 4 Dec 2026): then the batches of `product` (the product the item ran last), then the others, each
+// group newest first; `last` (the batch that used the item last) heads the list even when it is older than the list.
+export function batchGroups(batches: BatchChoice[], o: { inProductionOnly?: boolean; usedOnly?: boolean; product?: string | null; last?: string | null; value?: string } = {}) {
+  const newest = (a: BatchChoice, b: BatchChoice) => (b.issuedAt ?? '').localeCompare(a.issuedAt ?? '') || b.batchNumber.localeCompare(a.batchNumber);
+  const shown = batches.filter((b) => (!o.inProductionOnly || b.inProduction) && (!o.usedOnly || b.onThisItem || b.batchNumber === o.last)).sort(newest);
+  const last = o.last ? shown.find((b) => b.batchNumber === o.last) ?? null : null;
+  const rest = shown.filter((b) => b !== last);
+  const groups: { title: string; list: BatchChoice[] }[] = [
+    { title: 'Last batch on this item', list: last ? [last] : [] },
+    { title: 'Batches using this item', list: rest.filter((b) => b.onThisItem) },
+    { title: o.product ? `Other batches of ${o.product}` : '', list: o.product ? rest.filter((b) => !b.onThisItem && b.productCode === o.product) : [] },
+    { title: o.inProductionOnly ? 'Other batches in production' : 'Other batches', list: rest.filter((b) => !b.onThisItem && (!o.product || b.productCode !== o.product)) },
+  ].filter((g) => g.list.length);
+  // A value not in the list (e.g. the last batch, older than the list) stays choosable.
+  const extra = o.value && !shown.some((b) => b.batchNumber === o.value) ? o.value : null;
+  return { shown, groups, extra };
+}
+
+export function BatchSelect({ label, value, onChange, batches, inProductionOnly = false, usedOnly = false, product = null, last = null }: {
   label: string; value: string; onChange: (v: string) => void; batches: BatchChoice[]; inProductionOnly?: boolean;
   // LB-11: only the batches that used this item or its room (the batch a change over comes from).
   usedOnly?: boolean;
+  product?: string | null;
+  last?: string | null;
 }) {
-  const shown = batches.filter((b) => (!inProductionOnly || b.inProduction) && (!usedOnly || b.onThisItem));
+  const { shown, groups, extra } = batchGroups(batches, { inProductionOnly, usedOnly, product, last, value });
   const text = (b: BatchChoice) => joinParts([b.batchNumber, [b.productCode, b.strength].filter(Boolean).join(' '), b.status.replaceAll('_', ' ').toLowerCase()])
     + (b.productId === null ? ' (product not in master data)' : '');
-  const group = (title: string, list: BatchChoice[]) => list.length > 0 && (
-    <optgroup label={title}>{list.map((b) => <option key={b.batchNumber} value={b.batchNumber} disabled={b.productId === null && inProductionOnly}>{text(b)}</option>)}</optgroup>
-  );
   return (
     <label>
       {label}
       <select value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="">{shown.length ? 'Choose the batch…' : usedOnly ? 'No batch has used this item in the batch records' : 'No batch in production in the batch records'}</option>
-        {group('Batches using this item', shown.filter((b) => b.onThisItem))}
-        {group(inProductionOnly ? 'Other batches in production' : 'Other batches', shown.filter((b) => !b.onThisItem))}
+        <option value="">{shown.length || extra ? 'Choose the batch…' : usedOnly ? 'No batch has used this item in the batch records' : 'No batch in production in the batch records'}</option>
+        {extra && <option value={extra}>{extra}{extra === last ? ' (last batch on this item)' : ''}</option>}
+        {groups.map((g) => (
+          <optgroup key={g.title} label={g.title}>{g.list.map((b) => <option key={b.batchNumber} value={b.batchNumber} disabled={b.productId === null && inProductionOnly}>{text(b)}</option>)}</optgroup>
+        ))}
       </select>
     </label>
   );
+}
+
+// LB-7 (fix round 4 Dec 2026): the boxes that offer values from DIVE or from earlier entries; typing stays allowed.
+export const PICK_FIELDS = ['deviationRef', 'agent', 'disinfectantLot'];
+function PickList({ id, choices }: { id: string | undefined; choices: { value: string; label: string }[] | undefined }) {
+  if (!id || !choices?.length) return null;
+  return <datalist id={id}>{choices.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}</datalist>;
 }
 
 // LB-7: a plain day (YYYY-MM-DD) plus whole days.

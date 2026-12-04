@@ -20,6 +20,7 @@ import { exceptionsOf, type Exception } from './overdue.js';
 import type { Deviations } from '../overdue.js';
 import { csvText, plant, sendCopy, tablesPdf, voiceNoteText, type PdfTable } from './exports.js';
 import { periodVersions, plantRange, reviewsFor } from './review.js';
+import { plainIssues } from '../problems.js';
 
 // S9 (D-25): equipment details, the site-wide breakdown register and the equipment history card.
 // Everyone may read them; only Admin changes equipment details, with a reason.
@@ -235,7 +236,7 @@ export function historyRoutes(app: FastifyInstance, sql: Sql) {
     const id = parseId(req.params.id);
     const body = detailsBody.safeParse(req.body);
     if (id === null || !body.success) {
-      return reply.code(400).send({ error: 'invalid_request', problems: body.error?.issues.map((i) => `${i.path.join('.')}: ${i.message}`) });
+      return reply.code(400).send({ error: 'invalid_request', problems: plainIssues(body.error?.issues, req.body) });
     }
     const problems = checkDetails(body.data.details, await today(sql));
     if (problems.length) return reply.code(400).send({ error: 'check_failed', problems });
