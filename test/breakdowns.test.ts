@@ -305,6 +305,24 @@ describe('breakdown register (LB-02, LB-22)', () => {
     expect(Number(row!.mtbf_hours)).toBeCloseTo(0, 1);
   });
 
+  it('LB-02: an open repair adds no repair time to MTTR or downtime until its repair ends; the item is not operating meanwhile (D-95)', async () => {
+    const id = await newItem({ location: 'Block R' });
+    // A finished repair, released: 1 h down. Then a breakdown reported 3 h ago, repair not finished.
+    const done = (await entry('eng1', id, { logbookType: 'maintenance', activityStart: ago(290), activityEnd: ago(240), lateReason: 'from the paper log', data: repairData({ occurredAt: ago(300) }), signature: sig('eng1') })).json().id;
+    await signEntry('sup1', 'verify', done);
+    await signEntry('qa', 'release', done);
+    await cleanAndVerify(id);
+    expect((await entry('op1', id, { logbookType: 'maintenance', activityStart: now(), data: report({ occurredAt: ago(180) }), signature: sig('op1') })).statusCode).toBe(201);
+    const rows = (await asReport(t.owner, `select * from ${t.reportSchema}.reliability_v1 where equipment_code = 'BD-${n}'`)).rows!;
+    const sum = (k: string) => rows.reduce((x, r) => x + Number(r[k]), 0);
+    expect(sum('breakdowns')).toBe(1);
+    expect(sum('downtime_hours')).toBeCloseTo(1, 1);
+    // In service from the first breakdown 5 h ago: 1 h repaired, 3 h open, so about 1 h operating.
+    expect(sum('in_service_hours')).toBeCloseTo(1, 1);
+    const screen = (await register(`&equipmentId=${id}`)).stats.machines[0];
+    expect(screen).toMatchObject({ failures: 1, downtimeHours: 1, mttrHours: 1, inServiceHours: 1, mtbfHours: 1 });
+  });
+
   it('LB-21: report.reliability_v1 has the published columns; the report role reads it but not the views it is built on', async () => {
     const cols = await t.owner<{ column_name: string; data_type: string }[]>`
       select column_name, data_type from information_schema.columns where table_schema = ${t.reportSchema} and table_name = 'reliability_v1' order by ordinal_position`;

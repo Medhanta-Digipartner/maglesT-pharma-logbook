@@ -300,7 +300,7 @@ export function historyRoutes(app: FastifyInstance, sql: Sql) {
       { heading: 'Per failure category', columns: ['Category', 'Failures'], widths: ['*', 60], rows: stats.categories.map((c) => ({ cells: [FAILURE_CATEGORY_LABEL[c.category] ?? c.category, String(c.failures)] })) },
     ];
     return sendCopy(reply, 'pdf', name, await tablesPdf(sql, 'Breakdown register',
-      `Breakdowns that occurred ${plantDay(q.data.fromDay)} to ${plantDay(q.data.toDay)} (plant time)${filters ? ` · ${filters}` : ''}. Downtime runs from occurrence to QA release; for a past breakdown recorded after its repair, to the repair end. MTTR: downtime in the period per breakdown. MTBF: operating time in the period (in service, minus downtime) per breakdown.`,
+      `Breakdowns that occurred ${plantDay(q.data.fromDay)} to ${plantDay(q.data.toDay)} (plant time)${filters ? ` · ${filters}` : ''}. Downtime runs from occurrence to QA release; for a past breakdown recorded after its repair, to the repair end. MTTR: downtime in the period per breakdown. MTBF: operating time in the period (in service, minus downtime) per breakdown. A breakdown whose repair is not finished counts once its repair ends.`,
       tables, req.user!.fullName));
   });
 

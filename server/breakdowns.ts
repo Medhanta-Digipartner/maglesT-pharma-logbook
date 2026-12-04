@@ -211,20 +211,23 @@ export interface Reliability { equipmentId: number; inServiceHours: number; brea
 // D-77: MTBF and MTTR of a period, one row per item in service in it, worked out exactly as report.reliability_v1 does
 // for a calendar month (migration 0027; test/breakdowns.test.ts checks both give the same numbers):
 //   window = [from, to) cut to the item's in-service start (D-59) and to now; downtime = the item's merged downtime in the
-//   window (D-25, D-58); in service = window − downtime; breakdowns = those that occurred in [from, to).
+//   window (D-25, D-58) of the breakdowns whose repair has ended (D-95: an open repair counts once it ends); in service =
+//   window − downtime of all breakdowns (open ones too); breakdowns = those with an ended repair that occurred in [from, to).
 //   MTBF = in service / breakdowns, MTTR = downtime / breakdowns.
 export async function reliability(q: Sql | Tx, from: Date, to: Date, ids: number[]): Promise<Map<number, Reliability>> {
-  const rows = await q<{ equipmentId: number; spanHours: string; downtimeHours: string; breakdowns: number }[]>`
+  const rows = await q<{ equipmentId: number; spanHours: string; downHours: string; downtimeHours: string; breakdowns: number }[]>`
     select s.equipment_id::int as "equipmentId",
       round((select coalesce(sum(extract(epoch from upper(r) - lower(r))), 0) from unnest(p.span) r) / 3600, 4) as "spanHours",
-      round((select coalesce(sum(extract(epoch from upper(r) - lower(r))), 0) from unnest(s.down * p.span) r) / 3600, 4) as "downtimeHours",
-      (select count(*) from breakdown_downtime b where b.equipment_id = s.equipment_id and b.occurred_at >= ${from} and b.occurred_at < ${to})::int as breakdowns
+      round((select coalesce(sum(extract(epoch from upper(r) - lower(r))), 0) from unnest(s.down * p.span) r) / 3600, 4) as "downHours",
+      round((select coalesce(sum(extract(epoch from upper(r) - lower(r))), 0) from unnest(s.repaired_down * p.span) r) / 3600, 4) as "downtimeHours",
+      (select count(*) from breakdown_downtime b where b.equipment_id = s.equipment_id and not b.open
+         and b.occurred_at >= ${from} and b.occurred_at < ${to})::int as breakdowns
     from equipment_in_service s
     cross join lateral (select greatest(${from}::timestamptz, s.in_service_from) as starts, least(${to}::timestamptz, now()) as ends) c
     cross join lateral (select tstzmultirange(case when c.starts < c.ends then tstzrange(c.starts, c.ends) else 'empty' end) as span) p
     where c.starts < c.ends and s.equipment_id = any(${ids}::bigint[])`;
   return new Map(rows.map((r) => [r.equipmentId, {
-    equipmentId: r.equipmentId, inServiceHours: Number(r.spanHours) - Number(r.downtimeHours), breakdowns: r.breakdowns, downtimeHours: Number(r.downtimeHours),
+    equipmentId: r.equipmentId, inServiceHours: Number(r.spanHours) - Number(r.downHours), breakdowns: r.breakdowns, downtimeHours: Number(r.downtimeHours),
   }]));
 }
 

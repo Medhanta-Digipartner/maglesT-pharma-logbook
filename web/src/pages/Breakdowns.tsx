@@ -101,7 +101,7 @@ export function Breakdowns({ onOpen }: { onOpen: (equipmentId: number) => void }
           </div>
 
           <h2>Per machine</h2>
-          <p className="muted">Downtime runs from the breakdown to the QA release; for a past breakdown recorded after its repair, to the repair end. MTTR: downtime in the period per breakdown. MTBF: operating time in the period (from installation, if later; minus downtime) per breakdown.</p>
+          <p className="muted">Downtime runs from the breakdown to the QA release; for a past breakdown recorded after its repair, to the repair end. MTTR: downtime in the period per breakdown. MTBF: operating time in the period (from installation, if later; minus downtime) per breakdown. A breakdown whose repair is not finished counts in failures, downtime and MTTR once its repair ends; until then its time is not operating time.</p>
           <table>
             <thead><tr><th>Machine</th><th>Failures</th><th>Downtime</th><th>MTTR</th><th>MTBF</th></tr></thead>
             <tbody>
