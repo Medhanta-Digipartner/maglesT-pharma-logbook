@@ -378,6 +378,10 @@ export function Home({ me, onOpen }: { me: Me; onOpen: (equipmentId: number) => 
   const items: Item[] = statuses.flatMap((st) => { const eq = byId.get(st.equipmentId); return eq?.active && st.state !== 'retired' ? [{ eq, st }] : []; });
   const code = (id: number) => byId.get(id)?.code ?? '';
   const inProgress = open.filter((e) => e.inProgress);
+  // J-8: a use open in another product (TrueBatch, QLIMS) has no Logbook entry, but counts as "In use" in the status tile:
+  // list it here too, so the tile and the list agree.
+  const otherUses = items.filter((i) => i.st.inUse && i.st.inUse.source !== 'Logbook');
+  const nInUse = inProgress.length + otherUses.length;
   const hour = serverNow().getHours();
   const pct = compliance?.percent;
   const tabs: { key: Tab; title: string; value: string; sub: string; tone: string; loading?: boolean }[] = [
@@ -417,8 +421,8 @@ export function Home({ me, onOpen }: { me: Me; onOpen: (equipmentId: number) => 
           {/* D-80: missed limits are exceptions, closed here or sent to DIVE. */}
           {raised && raised.waiting + raised.decided > 0 && <Exceptions data={raised} onOpen={onOpen} onChanged={() => void load()} />}
           <section className="dash-panel" aria-label="In use">
-            <div className="panel-head"><h2>In use</h2><span className="pill">{inProgress.length}</span></div>
-            {inProgress.length === 0 ? <p className="all-good"><span aria-hidden="true">✓</span> Nothing in use: no use, change over or repair in progress.</p> : (
+            <div className="panel-head"><h2>In use</h2><span className="pill">{nInUse}</span></div>
+            {nInUse === 0 ? <p className="all-good"><span aria-hidden="true">✓</span> Nothing in use: no use, change over or repair in progress.</p> : (
               <table className="plain-table">
                 <thead><tr><th>Item</th><th>Activity</th><th>Since</th><th>Done by</th></tr></thead>
                 <tbody>{inProgress.map((e) => (
@@ -426,6 +430,12 @@ export function Home({ me, onOpen }: { me: Me; onOpen: (equipmentId: number) => 
                     <td><strong>{code(e.equipmentId)}</strong></td>
                     <td>{e.logbookType === 'maintenance' ? 'Repair (breakdown)' : TYPE_LABEL[e.logbookType]}{e.batch && ` · batch ${e.batch}`}</td>
                     <td>{plantTime(e.activityStart)}</td><td>{e.enteredBy}</td>
+                  </tr>))}
+                {otherUses.map(({ eq, st }) => (
+                  <tr key={`use-${eq.id}`} className="clickable" onClick={() => onOpen(eq.id)}>
+                    <td><strong>{eq.code}</strong></td>
+                    <td>{useOf(st.inUse!.source) === 'analysis' ? 'Analysis' : 'Batch'} {st.inUse!.batch}{st.inUse!.stage && ` · ${st.inUse!.stage}`}</td>
+                    <td>{plantTime(st.inUse!.since)}</td><td>in {st.inUse!.source}</td>
                   </tr>))}</tbody>
               </table>
             )}
