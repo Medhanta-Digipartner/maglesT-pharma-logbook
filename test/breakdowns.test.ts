@@ -327,7 +327,7 @@ describe('breakdown register (LB-02, LB-22)', () => {
     const cols = await t.owner<{ column_name: string; data_type: string }[]>`
       select column_name, data_type from information_schema.columns where table_schema = ${t.reportSchema} and table_name = 'reliability_v1' order by ordinal_position`;
     expect(cols.map((x) => `${x.column_name} ${x.data_type}`)).toEqual(['equipment_id bigint', 'equipment_code text', 'month date', 'in_service_hours numeric',
-      'breakdowns integer', 'downtime_hours numeric', 'mtbf_hours numeric', 'mttr_hours numeric', 'data_as_of timestamp with time zone']);
+      'breakdowns integer', 'downtime_hours numeric', 'mtbf_hours numeric', 'mttr_hours numeric', 'data_as_of timestamp with time zone', 'equipment_master_id uuid']);
     expect((await asReport(t.owner, `select count(*) from ${t.reportSchema}.reliability_v1`)).error).toBeUndefined();
     const base = t.reportSchema.replace(/_report$/, '');
     expect((await asReport(t.owner, `select count(*) from ${base}.breakdown_downtime`)).error).toBe('42501');

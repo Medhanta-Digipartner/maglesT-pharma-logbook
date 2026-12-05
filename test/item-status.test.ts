@@ -16,7 +16,7 @@ const sig = (u: string) => ({ proof: proofFor(u) });
 const now = () => new Date().toISOString();
 const COLUMNS = ['master_id', 'code', 'kind', 'state', 'fit_for_use', 'blockers', 'warnings', 'in_use_batch', 'cleaned_at', 'cleaned_by',
   'clean_until', 'calibration_due', 'qualification', 'checked_at', 'read_at', 'data_as_of', 'last_decontamination', 'sterile_valid_until',
-  'last_glove_test', 'only_product', 'room_code', 'moved_at', 'reserved_from', 'reserved_until', 'reserved_for_batch', 'reserved_by', 'reserved_purpose'];
+  'last_glove_test', 'only_product', 'room_code', 'moved_at', 'reserved_from', 'reserved_until', 'reserved_for_batch', 'reserved_by', 'reserved_purpose', 'equipment_master_id'];
 
 async function approve(type: string) {
   const id = (await call(t.app, c.admin!, 'POST', '/api/settings', { logbookType: type, settings: { enabled: true, sopRef: '', checklist: [], verificationRequired: false }, effectiveFrom: now() })).json().id;
@@ -58,7 +58,7 @@ describe('the Logbook publishes each item\'s status for TrueBatch (D-45)', () =>
     await tick();
     const row = (await published(a.code))!;
     expect(Object.keys(row)).toEqual(COLUMNS);
-    expect(row).toMatchObject({ master_id: a.masterId, code: a.code, kind: 'equipment', state: 'dirty', fit_for_use: false,
+    expect(row).toMatchObject({ master_id: a.masterId, equipment_master_id: a.masterId, code: a.code, kind: 'equipment', state: 'dirty', fit_for_use: false,
       blockers: ['Dirty: clean and verify before the next use.'], warnings: [], in_use_batch: null, cleaned_at: null, cleaned_by: null });
     expect(Math.abs((row.checked_at as Date).getTime() - Date.now())).toBeLessThan(60_000);
     expect(row.data_as_of).toEqual(row.checked_at);

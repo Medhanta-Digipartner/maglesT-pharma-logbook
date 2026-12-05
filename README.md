@@ -49,6 +49,9 @@ or, on a single box, let the owner login switch to it with `DB_APP_ROLE=logbook_
 **Report views on the Medhanta platform (D-29).** Names and locations are master data now; `report.equipment_v1` keeps
 showing the name and location each item had when it was moved or first seen by the Logbook. Read current names from
 master_data's own views.
+Every equipment-keyed view (`equipment_v1`, `entry_v1`, `calibration_v1`, `overdue_v1`, `equipment_status_v1`,
+`reliability_v1`, `work_order_v1`) ends with `equipment_master_id`, the master-data item id of the item (D-98), so readers
+join on the id instead of the code; null for an item without a master id (a Logbook not yet moved to the platform).
 `report.reliability_v1` (D-77) publishes MTBF and MTTR per item per calendar month (plant time, last 24 months), the same
 numbers as the breakdown register: MTBF = in-service hours (minus downtime) / breakdowns, MTTR = downtime hours / breakdowns; a breakdown whose repair is not finished counts once its repair ends (D-95).
 `report.equipment_status_v1` (D-45) publishes each item's status as the Logbook works it out (for TrueBatch Tablets), refreshed

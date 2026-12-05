@@ -73,7 +73,7 @@ describe('report views (D-28)', () => {
       ['BAL-1', 'instrument', 'Room 7', true, true, []],
       ['PRESS-1', 'equipment', 'Room 7', true, false, ['SOP-B', 'SOP-C']],
     ]);
-    expect(Object.keys(rows[0]!)).toEqual(['id', 'code', 'name', 'kind', 'location', 'active', 'needs_calibration', 'sop_refs', 'read_at', 'data_as_of']);
+    expect(Object.keys(rows[0]!)).toEqual(['id', 'code', 'name', 'kind', 'location', 'active', 'needs_calibration', 'sop_refs', 'read_at', 'data_as_of', 'equipment_master_id']);
     expect(rows[1]!.data_as_of).toBeInstanceOf(Date);
   });
 
@@ -98,7 +98,7 @@ describe('report views (D-28)', () => {
     expect(rows[1]).toMatchObject({ entry_id: String(use.entryId), equipment_kind: 'equipment', product_code: 'PCM500', batch: 'PCM-2610-014', entered_by: 'OP1', late: false });
     expect(rows[1]!.activity_end).toBeInstanceOf(Date);
     expect(Object.keys(rows[0]!)).toEqual(['entry_id', 'version', 'equipment_code', 'equipment_kind', 'type', 'change', 'activity_start', 'activity_end',
-      'product_code', 'batch', 'data', 'entered_by', 'entered_at', 'late', 'signed', 'read_at', 'data_as_of']);
+      'product_code', 'batch', 'data', 'entered_by', 'entered_at', 'late', 'signed', 'read_at', 'data_as_of', 'equipment_master_id']);
 
     // Verifying the corrected version adds its signature; data_as_of moves to the signature time.
     await verify('sup1', corrected.json().id);
@@ -123,7 +123,7 @@ describe('report views (D-28)', () => {
     expect((rows[0]!.next_due as Date).toISOString().slice(0, 10)).toBe(due(20));
     // Performed at = the activity end.
     expect(Math.abs((rows[0]!.performed_at as Date).getTime() - Date.parse(ago(60)))).toBeLessThan(5_000);
-    expect(Object.keys(rows[0]!)).toEqual(['equipment_code', 'performed_at', 'result', 'next_due', 'certificate_ref', 'read_at', 'data_as_of']);
+    expect(Object.keys(rows[0]!)).toEqual(['equipment_code', 'performed_at', 'result', 'next_due', 'certificate_ref', 'read_at', 'data_as_of', 'equipment_master_id']);
   });
 
   it('LB-11: a next due date that is not a real date is refused; one stored anyway reads as null, not as an error', async () => {
@@ -149,6 +149,36 @@ describe('report views (D-28)', () => {
       ['calibration', 'SOP-QC-005'], ['calibration', 'SOP-QC-006'], ['maintenance', 'SOP-ENG-010'],
     ]);
     expect(Object.keys(rows[0]!)).toEqual(['type', 'sop_ref', 'read_at', 'data_as_of']);
+  });
+
+  it('D-98: every equipment-keyed view ends with equipment_master_id, the master-data item id (null without one)', async () => {
+    const id = await newItem('MID-1', 'instrument');
+    const master = t.master.items_.get('MID-1')!.itemId;
+    await entry('eng1', id, { logbookType: 'calibration', activityStart: ago(30), activityEnd: ago(20),
+      data: { result: 'pass', certificateRef: 'CERT-MID', nextDue: plantDay(new Date(Date.now() + 30 * 86_400_000).toISOString()) }, signature: sig('eng1') });
+    // A missed limit and a work order of the item (as the app records them), and an item without a master id
+    // (a Logbook not yet moved to the platform).
+    await t.owner`insert into overdue_events (equipment_id, kind, due_at, code, name, item_kind, title, description, immediate_action, impact_notes)
+      values (${id}, 'calibration', now() - interval '1 day', 'MID-1', 'Item MID-1', 'instrument', 'Calibration overdue', 'Overdue', 'Held', 'None')`;
+    await t.owner`insert into work_orders (year, seq, number, equipment_id, kind, title, raised_by, raised_by_name)
+      values (2026, 980, 'WO-2026-0980', ${id}, 'calibration', 'Recalibrate', (select min(id) from users), 'Admin')`;
+    const [local] = await t.owner<{ id: string }[]>`insert into equipment (code, name, kind) values ('NOMID-1', 'No master id', 'equipment') returning id`;
+
+    for (const v of ['equipment_v1', 'entry_v1', 'calibration_v1', 'overdue_v1', 'reliability_v1', 'work_order_v1']) {
+      const rows = await view(v, `${v === 'equipment_v1' ? 'code' : 'equipment_code'} = 'MID-1'`);
+      expect(rows.length, v).toBeGreaterThan(0);
+      for (const r of rows) {
+        expect(Object.keys(r).at(-1), v).toBe('equipment_master_id');
+        expect(r.equipment_master_id, v).toBe(master);
+      }
+    }
+    // work_order_v1 already carried the id as equipment_id: the two agree.
+    expect((await view('work_order_v1', `equipment_code = 'MID-1'`))[0]!.equipment_id).toBe(master);
+    // No master id: null, never a made-up one.
+    expect((await view('equipment_v1', `code = 'NOMID-1'`))[0]!.equipment_master_id).toBeNull();
+    const rel = await view('reliability_v1', `equipment_id = ${local!.id}`);
+    expect(rel.length).toBeGreaterThan(0);
+    expect(rel.every((r) => r.equipment_master_id === null)).toBe(true);
   });
 });
 
