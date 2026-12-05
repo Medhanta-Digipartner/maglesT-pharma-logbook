@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, plantDay, plantTime, refusalLines, type BreakdownItem, type Equipment, type Me, type Due, DUE_LABEL } from '../api.js';
 import { SignDialog } from '../components/SignDialog.js';
+import { serverNowMs } from '../clock.js';
 
 // Engineering work orders (owner decision, 22 Nov 2026): a list, a page per work order, a tab on the equipment page.
 // Raised from a breakdown, a due preventive maintenance or calibration, or by hand; people are picked from the list.
@@ -35,7 +36,7 @@ export function RaiseDialog({ preset, equipment, onDone, onCancel }: { preset: R
   useEffect(() => {
     setBreakdowns([]);
     if (preset.entryId !== undefined || !f.equipmentId) return;
-    const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toLocaleDateString('en-CA');
+    const day = (offset: number) => new Date(serverNowMs() + offset * 86_400_000).toLocaleDateString('en-CA');
     void api<{ items: BreakdownItem[] }>('GET', `/api/breakdowns?fromDay=${day(-365)}&toDay=${day(1)}&equipmentId=${f.equipmentId}`)
       .then((r) => setBreakdowns(r.items.filter((b) => !b.workOrder && b.status !== 'released'))).catch(() => setBreakdowns([]));
   }, [f.equipmentId]);

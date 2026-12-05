@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, can, localInputValue, plantTime, refusalLines, type BatchChoice, type Equipment, type EquipmentStatus, type Me, type Reservation } from '../api.js';
 import { BatchSelect } from '../pages/EntryForm.js';
 import { ReasonDialog } from './ReasonDialog.js';
+import { serverNowMs } from '../clock.js';
 
 // D-85 (fix round 21 Nov 2026): an item is reserved for a batch or for dates (from, to, why). The batch is picked from the
 // batch records when they are linked; a person holding logbook.equipment.reserve reserves and cancels (with a reason).
@@ -26,7 +27,7 @@ export function Reservations({ me, equipment, onChange }: { me: Me; equipment: E
     setCancelling(null);
     await done();
   };
-  const now = Date.now();
+  const now = serverNowMs();
   return (
     <>
       <p className="muted">A reservation holds this item for a batch or for dates. While a reservation for a batch is in force, the Logbook
@@ -65,7 +66,7 @@ export function Reservations({ me, equipment, onChange }: { me: Me; equipment: E
 
 function ReserveDialog({ equipment, onDone, onCancel }: { equipment: Equipment; onDone: () => void; onCancel: () => void }) {
   const [from, setFrom] = useState(localInputValue());
-  const [until, setUntil] = useState(localInputValue(new Date(Date.now() + 8 * 3_600_000)));
+  const [until, setUntil] = useState(localInputValue(new Date(serverNowMs() + 8 * 3_600_000)));
   const [batch, setBatch] = useState('');
   const [typed, setTyped] = useState(false);
   const [purpose, setPurpose] = useState('');

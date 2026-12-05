@@ -5,6 +5,7 @@ import type { WorkOrder } from './WorkOrders.js';
 import { VoiceButton } from '../components/VoiceNote.js';
 import { OUTCOME_LABEL, STAGE_LABEL } from '../fields.js';
 import { choices, FAILURE_CATEGORY_LABEL } from '../../../server/labels.js';
+import { serverNow } from '../clock.js';
 
 type Data = Record<string, unknown>;
 
@@ -140,7 +141,7 @@ export function EntryForm({
   const [occurredLocal, setOccurredLocal] = useState(source ? storedOccurred.local : localInputValue());
   // A new breakdown may be reported before the repair has ended.
   const [repairEnded, setRepairEnded] = useState(true);
-  const [start, setStartRaw] = useState(localInputValue(source?.activityStart ?? new Date()));
+  const [start, setStartRaw] = useState(localInputValue(source?.activityStart ?? serverNow()));
   // LB-7: a new calibration's next due follows its date and the item's calibration interval (master data) until the
   // person changes it.
   const [nextDueTouched, setNextDueTouched] = useState(false);
@@ -154,7 +155,7 @@ export function EntryForm({
     // Once, when the form opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const [initialEnd] = useState(localInputValue(correcting?.activityEnd ?? new Date()));
+  const [initialEnd] = useState(localInputValue(correcting?.activityEnd ?? serverNow()));
   const [end, setEnd] = useState(initialEnd);
   const [productId, setProductId] = useState<number | ''>(correcting?.productId ?? '');
   const [batch, setBatch] = useState(correcting?.batch ?? '');
@@ -262,7 +263,7 @@ export function EntryForm({
         : type === 'steriliser_test' ? sterileTestPayload(data, settings) : data,
     };
     // Completing with the end left as offered means "now", to the second, as "End use" does (review S9).
-    if (showEnd) body.activityEnd = completing && end === initialEnd ? new Date().toISOString() : new Date(end).toISOString();
+    if (showEnd) body.activityEnd = completing && end === initialEnd ? serverNow().toISOString() : new Date(end).toISOString();
     if (type === 'equipment_use') Object.assign(body, { productId: productId || undefined, batch: batch || undefined });
     if (batchList?.linked && batchTyped && !completing) body.batchTyped = true;
     try {

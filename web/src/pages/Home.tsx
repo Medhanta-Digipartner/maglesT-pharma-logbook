@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Exceptions, OVERDUE_PAGE, type Overdue } from '../components/Exceptions.js';
 import { api, useOf, daysLeft, DEADLINE_LABEL, plantDay, plantTime, timeLeft, timeText, TYPE_LABEL, type Due, type Entry, type Equipment, type EquipmentStatus, type Me } from '../api.js';
+import { serverNow } from '../clock.js';
 
 // Owner 2026-11-13 (D-41): the home dashboard.
 //  1. Compliance: on-time completion of scheduled activities; dues in four columns (cleaning, PM, calibration,
@@ -364,7 +365,7 @@ export function Home({ me, onOpen }: { me: Me; onOpen: (equipmentId: number) => 
       get<Overdue>(`/api/overdue?show=waiting&limit=${OVERDUE_PAGE}`).then(setRaised).catch(() => setRaised(null)),
     ];
     await Promise.all([main, ...rest]);
-    setUpdated(new Date().toISOString());
+    setUpdated(serverNow().toISOString());
   };
   useEffect(() => {
     void load();
@@ -377,7 +378,7 @@ export function Home({ me, onOpen }: { me: Me; onOpen: (equipmentId: number) => 
   const items: Item[] = statuses.flatMap((st) => { const eq = byId.get(st.equipmentId); return eq?.active && st.state !== 'retired' ? [{ eq, st }] : []; });
   const code = (id: number) => byId.get(id)?.code ?? '';
   const inProgress = open.filter((e) => e.inProgress);
-  const hour = new Date().getHours();
+  const hour = serverNow().getHours();
   const pct = compliance?.percent;
   const tabs: { key: Tab; title: string; value: string; sub: string; tone: string; loading?: boolean }[] = [
     { key: 'compliance', title: 'Compliance', value: pct === null || pct === undefined ? '—' : `${pct}%`, sub: 'on-time logbook completion', loading: compliance === null && !updated, tone: pct === null || pct === undefined ? '' : pct >= 95 ? 'ok' : pct >= 85 ? 'warn' : 'bad' },

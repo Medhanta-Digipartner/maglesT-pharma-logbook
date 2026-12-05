@@ -13,6 +13,7 @@ import { RaiseDialog, WorkOrderPage, WorkOrdersTab, type WorkOrder } from './Wor
 import { inSelection, LogbookFilter, rememberSelection, rememberedSelection } from '../components/LogbookFilter.js';
 import { QrLabelDialog } from '../components/QrLabel.js';
 import type { Selection } from '../../../shared/taxonomy.js';
+import { serverNow } from '../clock.js';
 
 const CORE_TYPES = ['equipment_use', 'equipment_cleaning', 'change_over', 'maintenance', 'calibration', 'requalification', 'area_cleaning', 'general_log',
   'steriliser_cycle', 'steriliser_test', 'glove_integrity', 'pressure_reading', 'room_move'];
@@ -162,7 +163,7 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
   // Ends a use (D-49: with its reason, from its dialog, which shows a refusal) or a change over (at once).
   const complete = async (e: Entry, endReason?: string) => {
     setError('');
-    const body = { activityEnd: new Date().toISOString(), ...(endReason ? { endReason } : {}) };
+    const body = { activityEnd: serverNow().toISOString(), ...(endReason ? { endReason } : {}) };
     try {
       await api('POST', `/api/entries/${e.id}/complete`, body);
     } catch (err) {
@@ -173,12 +174,12 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
   const [late, setLate] = useState<{ entry: Entry; endReason?: string } | null>(null);
   const endLate = async (reason: string) => {
     if (!late) return;
-    const body = { activityEnd: new Date().toISOString(), ...(late.endReason ? { endReason: late.endReason } : {}), lateReason: reason };
+    const body = { activityEnd: serverNow().toISOString(), ...(late.endReason ? { endReason: late.endReason } : {}), lateReason: reason };
     try { await api('POST', `/api/entries/${late.entry.id}/complete`, body); } catch (err) { throw new Error(err instanceof ApiError && err.problems.length ? err.problems.join(' ') : (err as Error).message); }
     setLate(null);
     await load();
   };
-  const endChangeOver = async (e: Entry, lateReason?: string, at = new Date().toISOString()) => {
+  const endChangeOver = async (e: Entry, lateReason?: string, at = serverNow().toISOString()) => {
     setError('');
     try {
       await api('POST', `/api/entries/${e.id}/complete`, { activityEnd: at, check: true, ...(lateReason ? { lateReason } : {}) });

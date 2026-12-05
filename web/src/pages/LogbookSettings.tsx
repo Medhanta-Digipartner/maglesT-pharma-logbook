@@ -6,6 +6,7 @@ const SITE_SETTINGS = ['voice_notes', 'breakdown_advice'];
 const skillName = (s: { code: string; title: string }) => (s.title && s.title !== s.code ? `${s.title} (${s.code})` : s.code);
 import { SignDialog } from '../components/SignDialog.js';
 import { SopPicker } from '../components/SopPicker.js';
+import { serverNow } from '../clock.js';
 
 const blank: Settings = { enabled: true, sopRef: '', checklist: [], verificationRequired: false, limits: {}, pressurePoints: [] };
 
@@ -112,7 +113,7 @@ function SettingsEditor({ type, draftId, onClose }: { type: LogbookTypeInfo; dra
   const [leakUnit, setLeakUnit] = useState(s.leakLimit?.unit ?? LEAK_UNITS[0]!);
   // Editing a draft keeps its planned date; a new version starts at now (local time).
   const draft = type.versions.find((v) => v.id === draftId);
-  const [effective, setEffective] = useState(localInputValue(draft?.effectiveFrom ?? new Date()));
+  const [effective, setEffective] = useState(localInputValue(draft?.effectiveFrom ?? serverNow()));
   const [error, setError] = useState('');
   const [draftReason, setDraftReason] = useState('');
   // D-71: the training signers need, picked from Recruitment's skills (typed while Recruitment is not linked or not reachable).

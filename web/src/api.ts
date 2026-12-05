@@ -1,6 +1,7 @@
 // D-49: one date format for the server and the pages (no Node APIs in it).
 import { dayText, timeText } from '../../server/dates.js';
 import { FAILURE_CATEGORY_LABEL, MEANING_LABEL, PERFORMER_SIGNS, TYPE_LABEL } from '../../server/labels.js';
+import { serverNow, serverNowMs } from './clock.js';
 export { timeText, FAILURE_CATEGORY_LABEL, MEANING_LABEL, PERFORMER_SIGNS };
 
 export class ApiError extends Error {
@@ -208,7 +209,7 @@ export interface LogbookTypeInfo {
 
 
 // Value for a datetime-local input, in the browser's local time.
-export function localInputValue(iso: string | Date = new Date()): string {
+export function localInputValue(iso: string | Date = serverNow()): string {
   const d = new Date(iso);
   return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
@@ -311,7 +312,7 @@ export const DEADLINE_LABEL: Record<CleaningDeadline['kind'], string> = { dirty_
 export const DUE_LABEL: Record<Due['kind'], string> = { pm: 'Preventive maintenance', calibration: 'Calibration', requalification: 'Requalification' };
 // Time left until (or past) a moment, in words: "2 h 15 min", "3 days 4 h".
 // A number and its unit never break apart on a narrow card (non-breaking space: "18 days 5 h", never "5" / "h").
-export function timeLeft(iso: string, now = Date.now()): string {
+export function timeLeft(iso: string, now = serverNowMs()): string {
   const m = Math.round(Math.abs(new Date(iso).getTime() - now) / 60_000);
   if (m < 60) return `${m}\u00a0min`;
   const h = Math.floor(m / 60);
@@ -320,7 +321,7 @@ export function timeLeft(iso: string, now = Date.now()): string {
 }
 // Days until (or past) a plant date, in words.
 export function daysLeft(date: string): string {
-  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const today = serverNow().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
   const d = Math.round((Date.parse(date) - Date.parse(today)) / 86_400_000);
   return d === 0 ? 'today' : d > 0 ? `in ${d}\u00a0day${d === 1 ? '' : 's'}` : `${-d}\u00a0day${d === -1 ? '' : 's'} overdue`;
 }

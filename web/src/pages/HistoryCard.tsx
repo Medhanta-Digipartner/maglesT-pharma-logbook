@@ -8,9 +8,10 @@ import { ITEM_ACTION_LABEL } from '../../../server/labels.js';
 import { Summary, VoiceLinks } from './EquipmentPage.js';
 import { VoiceNoteDialog } from '../components/VoiceNote.js';
 import { SopPicker } from '../components/SopPicker.js';
+import { serverNow } from '../clock.js';
 
 const day = (offset: number) => {
-  const d = new Date();
+  const d = serverNow();
   d.setDate(d.getDate() + offset);
   return d.toLocaleDateString('en-CA');
 };

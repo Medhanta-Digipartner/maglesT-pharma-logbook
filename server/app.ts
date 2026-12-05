@@ -87,6 +87,8 @@ export interface AppOptions {
   // LB-18 (fix round 3 Dec 2026): how long the list of every item's status (Home, Logbooks) may be reused, in ms; any
   // write in the Logbook drops it at once. 0 (tests): worked out for each request, as before.
   statusCacheMs?: number;
+  // A plant install running on the simulation clock (MEDHANTA_SIMULATED=1): every screen says the data is simulated.
+  simulated?: boolean;
 }
 
 /** A browser page address (the single-page app answers it). Dotfiles (/.env, /.git/config) and file-like paths (*.map, *.js) are not pages: they get a plain 404. */
@@ -95,7 +97,7 @@ const isPagePath = (url: string): boolean => {
   return !/\/\./.test(p) && !/\.[a-z0-9]*[a-z][a-z0-9]*$/i.test(p);
 };
 
-export async function buildApp({ sql, signOn, master, qualification = null, deviations = null, batches = null, trueBatchUses = [], cycles = null, training = null, sops = null, historian = null, proofKey = randomBytes(32), logger = false, webRoot, cookieSecure = true, speech = null, advisor = null, publicBaseUrl = '', statusCacheMs = 0 }: AppOptions): Promise<FastifyInstance> {
+export async function buildApp({ sql, signOn, master, qualification = null, deviations = null, batches = null, trueBatchUses = [], cycles = null, training = null, sops = null, historian = null, proofKey = randomBytes(32), logger = false, webRoot, cookieSecure = true, speech = null, advisor = null, publicBaseUrl = '', statusCacheMs = 0, simulated = false }: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger, trustProxy: true });
   app.decorate('cookieSecure', cookieSecure);
   app.decorate('publicBaseUrl', publicBaseUrl.replace(/\/+$/, ''));
@@ -155,7 +157,8 @@ export async function buildApp({ sql, signOn, master, qualification = null, devi
   app.get('/api/health', async (_req, reply) => {
     try {
       const [row] = await sql<{ now: Date }[]>`select now() as now`;
-      return { status: 'ok', db: 'ok', serverTime: row!.now.toISOString() };
+      // serverTime: the screens count due dates and "today" from the server's clock, which a simulated plant moves.
+      return { status: 'ok', db: 'ok', serverTime: row!.now.toISOString(), ...(simulated ? { simulated: true } : {}) };
     } catch {
       return reply.code(503).send({ status: 'error', db: 'unreachable' });
     }

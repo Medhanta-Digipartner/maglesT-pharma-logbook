@@ -7,6 +7,7 @@ import { LogbookSettings } from './pages/LogbookSettings.js';
 import { EquipmentPage } from './pages/EquipmentPage.js';
 import { Breakdowns } from './pages/Breakdowns.js';
 import { WorkOrders } from './pages/WorkOrders.js';
+import { setServerTime } from './clock.js';
 
 type Page = 'home' | 'masterdata' | 'settings' | 'equipment' | 'breakdowns' | 'workorders';
 
@@ -19,6 +20,14 @@ export function App() {
   const [openId, setOpenId] = useState<number | undefined>(scanned);
   // Phone width: the links fold behind one Menu button (desktop shows them as before).
   const [menuOpen, setMenuOpen] = useState(false);
+  // A plant on the simulation clock says so on every screen, the sign-in screen too (GET /api/health needs no
+  // session); its server time sets the screens' "now" (due dates, today, default dates).
+  const [simulated, setSimulated] = useState(false);
+  useEffect(() => {
+    void api<{ simulated?: boolean; serverTime?: string }>('GET', '/api/health', undefined, true)
+      .then((h) => { setServerTime(h.serverTime); setSimulated(!!h.simulated); }, () => {});
+  }, []);
+  const banner = simulated && <div className="sim-banner" role="note">Simulated demo data · fictional plant</div>;
 
   // The scanned item is now open in state: drop #open= from the URL so a later navigation or reload stays clean.
   useEffect(() => {
@@ -48,8 +57,8 @@ export function App() {
     }
   }, [page]);
 
-  if (me === undefined) return <main className="page">Loading…</main>;
-  if (me === null) return <Login />;
+  if (me === undefined) return <>{banner}<main className="page">Loading…</main></>;
+  if (me === null) return <>{banner}<Login /></>;
 
   // Ends the core session too (shared terminals): the browser goes to core's sign-out page.
   const logout = async () => {
@@ -60,6 +69,7 @@ export function App() {
 
   return (
     <>
+      {banner}
       <header className="bar" onKeyDown={(e) => { if (e.key === 'Escape') setMenuOpen(false); }}>
         <span className="brand"><img src="/brand/lead-mark.svg" alt="" /><span><b>Medhanta LEAD</b></span></span>
         <button type="button" className="menu-btn" aria-expanded={menuOpen} aria-controls="top-menu" onClick={() => setMenuOpen(!menuOpen)}>

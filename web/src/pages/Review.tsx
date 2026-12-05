@@ -3,6 +3,7 @@ import { api, can, MEANING_LABEL, plantTime, TYPE_LABEL, type Entry, type Equipm
 import { SignDialog } from '../components/SignDialog.js';
 import { AuditTable, type AuditRow } from '../components/AuditTable.js';
 import { Fields } from '../fields.js';
+import { serverNow } from '../clock.js';
 
 type PeriodEntry = Entry & { latest: boolean; open: boolean; equipmentCode?: string };
 interface Period {
@@ -14,7 +15,7 @@ interface Period {
 }
 
 const day = (offset: number) => {
-  const d = new Date();
+  const d = serverNow();
   d.setDate(d.getDate() + offset);
   return d.toLocaleDateString('en-CA');
 };

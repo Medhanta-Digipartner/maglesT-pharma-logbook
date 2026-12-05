@@ -42,6 +42,9 @@ h3 { font-size: 1.02rem; font-weight: 650; margin: 16px 0 6px; }
 .narrow { max-width: 460px; }
 main.page > h2 { margin: 26px 0 10px; }
 
+/* A plant on the simulation clock: one calm strip above everything, the sign-in screen too */
+.sim-banner { background: #7a4a12; color: #fff; text-align: center; font-weight: 600; letter-spacing: 0.04em; padding: 4px 16px; font-size: 0.9rem; }
+
 /* Top bar: white, Medhanta mark, orange underline */
 .bar { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; padding: 8px 20px 11px;
   background: #fff; color: var(--brand-grey); box-shadow: 0 2px 12px rgba(60, 40, 30, 0.08); }
@@ -63,6 +66,7 @@ main.page > h2 { margin: 26px 0 10px; }
 .menu-panel { display: contents; }
 .menu-btn { display: none; }
 @media (max-width: 640px) {
+  .sim-banner { font-size: 0.72rem; letter-spacing: 0.02em; padding: 3px 10px; }
   .bar { flex-wrap: nowrap; justify-content: space-between; padding: 8px 16px 11px; }
   .brand { min-width: 0; }
   .menu-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 14px; border: 1px solid var(--line-strong); border-radius: 10px;
