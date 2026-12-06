@@ -10,7 +10,7 @@ import { serverNow } from '../clock.js';
 //  2. Pending review and approval: mine (green normal, yellow getting late) and, for senior people, others' by department.
 // D-68: the third part (exceptions and abnormalities from Batchwright's batch records) went with Batchwright.
 
-interface Item { eq: Equipment; st: EquipmentStatus }
+export interface Item { eq: Equipment; st: EquipmentStatus }
 type Tab = 'compliance' | 'review';
 interface Compliance { days: number; total: number; onTime: number; percent: number | null;
   byKind: Record<'cleaning' | 'pm' | 'calibration' | 'requalification', { total: number; onTime: number; missed: number; percent: number | null }> }
@@ -29,7 +29,7 @@ const SECTIONS: { key: Section; label: string; color: string; note: string }[] =
   { key: 'cleaning', label: 'Cleaning status', color: C.ready, note: 'clean / ready, dirty, cleaning due and overdue' },
   { key: 'lifecycle', label: 'Lifecycle management', color: C.life, note: 'breakdown, PM, calibration, requalification' },
   { key: 'change_over', label: 'Change over', color: C.co, note: 'change over in progress' },
-  { key: 'in_use', label: 'In use', color: C.use, note: 'in use for a batch' },
+  { key: 'in_use', label: 'In use', color: C.use, note: 'in use for a batch or analysis, or under repair' },
 ];
 const CAL_BAD = ['calibration_overdue', 'calibration_failed', 'not_calibrated'];
 const due = (s: EquipmentStatus, k: Due['kind']) => s.dues.find((d) => d.kind === k);
@@ -40,8 +40,14 @@ const lifecycle = (s: EquipmentStatus) => ({
   rqOver: Boolean(due(s, 'requalification')?.overdue) || s.qualification === 'not_qualified' || s.qualification === 'requalification_needed' || s.state === 'not_qualified' || s.state === 'requalification_needed',
   rqDue: Boolean(due(s, 'requalification')?.soon),
 });
-function sectionOf(s: EquipmentStatus): Section {
-  if (s.state === 'in_use') return 'in_use';
+// R13-1: "In use" is one set, counted the same in the status tile and listed in the "In use" panel: an item in use for a
+// batch or analysis (a Logbook use or one open in another product) or with a breakdown repair in progress. A repaired item
+// sits here, not under Lifecycle, while the repair is open (one section per item).
+export type Repairs = Map<number, Entry>;
+export const inUseNow = (i: Item, repairs: Repairs) => i.st.state === 'in_use' || Boolean(i.st.inUse) || repairs.has(i.eq.id);
+export function sectionOf(i: Item, repairs: Repairs): Section {
+  const s = i.st;
+  if (inUseNow(i, repairs)) return 'in_use';
   if (s.state === 'in_change_over') return 'change_over';
   if (Object.values(lifecycle(s)).some(Boolean)) return 'lifecycle';
   return 'cleaning';
@@ -119,15 +125,15 @@ const SCOPES: { key: string; label: string; test: (e: Equipment) => boolean }[] 
   { key: 'frequency', label: 'Frequency-based rooms', test: (e) => e.kind === 'area' && e.cleaningBasis === 'frequency' },
 ];
 
-function StatusGraph({ items, onOpen }: { items: Item[]; onOpen: (id: number) => void }) {
+function StatusGraph({ items, repairs, onOpen }: { items: Item[]; repairs: Repairs; onOpen: (id: number) => void }) {
   const [scope, setScope] = useState('all');
   const [zoom, setZoom] = useState<Section | null>(null);
   const [sub, setSub] = useState<string | null>(null);
   const shown = items.filter((i) => SCOPES.find((s) => s.key === scope)!.test(i.eq));
-  const count = (k: Section) => shown.filter((i) => sectionOf(i.st) === k).length;
+  const count = (k: Section) => shown.filter((i) => sectionOf(i, repairs) === k).length;
   const ready = shown.filter((i) => i.st.blockers.length === 0 && !['in_use', 'in_change_over'].includes(i.st.state)).length;
   const parts = SECTIONS.map((s) => ({ key: s.key, label: s.label, color: s.color, n: count(s.key) }));
-  const inZoom = zoom ? shown.filter((i) => sectionOf(i.st) === zoom) : [];
+  const inZoom = zoom ? shown.filter((i) => sectionOf(i, repairs) === zoom) : [];
   const pick = (k: string) => { setZoom(zoom === k ? null : (k as Section)); setSub(null); };
 
   // Zoomed detail. Lifecycle counts flags (an item may have more than one), cleaning counts each item once.
@@ -171,7 +177,8 @@ function StatusGraph({ items, onOpen }: { items: Item[]; onOpen: (id: number) =>
       </div>
     );
   } else if (zoom) {
-    detail = <div className="zoom"><ItemList items={inZoom} onOpen={onOpen} note={(i) => i.st.inUse?.batch ? `${useOf(i.st.inUse.source)} ${i.st.inUse.batch} · since ${shortTime(i.st.inUse.since)}` : i.st.warnings[0] ?? ''} /></div>;
+    detail = <div className="zoom"><ItemList items={inZoom} onOpen={onOpen} note={(i) => i.st.inUse?.batch ? `${useOf(i.st.inUse.source)} ${i.st.inUse.batch} · since ${shortTime(i.st.inUse.since)}`
+      : repairs.has(i.eq.id) ? `Repair (breakdown) · since ${shortTime(repairs.get(i.eq.id)!.activityStart)}` : i.st.warnings[0] ?? ''} /></div>;
   }
   return (
     <section className="dash-panel" aria-label="Status of the plant">
@@ -378,10 +385,14 @@ export function Home({ me, onOpen }: { me: Me; onOpen: (equipmentId: number) => 
   const items: Item[] = statuses.flatMap((st) => { const eq = byId.get(st.equipmentId); return eq?.active && st.state !== 'retired' ? [{ eq, st }] : []; });
   const code = (id: number) => byId.get(id)?.code ?? '';
   const inProgress = open.filter((e) => e.inProgress);
-  // J-8: a use open in another product (TrueBatch, QLIMS) has no Logbook entry, but counts as "In use" in the status tile:
-  // list it here too, so the tile and the list agree.
-  const otherUses = items.filter((i) => i.st.inUse && i.st.inUse.source !== 'Logbook');
-  const nInUse = inProgress.length + otherUses.length;
+  // J-8 / R13-1: the "In use" panel lists exactly the items the status tile counts as "In use" (inUseNow): uses for a batch
+  // or analysis, in the Logbook or open in another product (TrueBatch, QLIMS, which have no Logbook entry), and breakdown
+  // repairs in progress. A change over in progress has its own tile.
+  const repairs: Repairs = new Map(inProgress.filter((e) => e.logbookType === 'maintenance').map((e) => [e.equipmentId, e]));
+  const inUseItems = items.filter((i) => inUseNow(i, repairs));
+  const nInUse = inUseItems.length;
+  const useEntry = (i: Item) => (i.st.inUse?.entryId ? open.find((e) => e.id === i.st.inUse!.entryId) : undefined)
+    ?? inProgress.find((e) => e.equipmentId === i.eq.id && e.logbookType === 'equipment_use');
   const hour = serverNow().getHours();
   const pct = compliance?.percent;
   const tabs: { key: Tab; title: string; value: string; sub: string; tone: string; loading?: boolean }[] = [
@@ -417,26 +428,27 @@ export function Home({ me, onOpen }: { me: Me; onOpen: (equipmentId: number) => 
         <>
           <OnTime c={compliance} />
           <DueColumns items={items} onOpen={onOpen} />
-          <StatusGraph items={items} onOpen={onOpen} />
+          <StatusGraph items={items} repairs={repairs} onOpen={onOpen} />
           {/* D-80: missed limits are exceptions, closed here or sent to DIVE. */}
           {raised && raised.waiting + raised.decided > 0 && <Exceptions data={raised} onOpen={onOpen} onChanged={() => void load()} />}
           <section className="dash-panel" aria-label="In use">
             <div className="panel-head"><h2>In use</h2><span className="pill">{nInUse}</span></div>
-            {nInUse === 0 ? <p className="all-good"><span aria-hidden="true">✓</span> Nothing in use: no use, change over or repair in progress.</p> : (
+            {nInUse === 0 ? <p className="all-good"><span aria-hidden="true">✓</span> Nothing in use: no batch or analysis use and no repair in progress.</p> : (
               <table className="plain-table">
                 <thead><tr><th>Item</th><th>Activity</th><th>Since</th><th>Done by</th></tr></thead>
-                <tbody>{inProgress.map((e) => (
-                  <tr key={e.id} className="clickable" onClick={() => onOpen(e.equipmentId)}>
-                    <td><strong>{code(e.equipmentId)}</strong></td>
-                    <td>{e.logbookType === 'maintenance' ? 'Repair (breakdown)' : TYPE_LABEL[e.logbookType]}{e.batch && ` · batch ${e.batch}`}</td>
-                    <td>{plantTime(e.activityStart)}</td><td>{e.enteredBy}</td>
-                  </tr>))}
-                {otherUses.map(({ eq, st }) => (
-                  <tr key={`use-${eq.id}`} className="clickable" onClick={() => onOpen(eq.id)}>
-                    <td><strong>{eq.code}</strong></td>
-                    <td>{useOf(st.inUse!.source) === 'analysis' ? 'Analysis' : 'Batch'} {st.inUse!.batch}{st.inUse!.stage && ` · ${st.inUse!.stage}`}</td>
-                    <td>{plantTime(st.inUse!.since)}</td><td>in {st.inUse!.source}</td>
-                  </tr>))}</tbody>
+                <tbody>{inUseItems.map((i) => {
+                  const repair = repairs.get(i.eq.id), use = i.st.inUse, entry = use ? useEntry(i) : undefined;
+                  const other = use && use.source !== 'Logbook';
+                  const usage = other ? `${useOf(use.source) === 'analysis' ? 'Analysis' : 'Batch'} ${use.batch ?? ''}${use.stage ? ` · ${use.stage}` : ''}`.trim()
+                    : entry ? `${TYPE_LABEL[entry.logbookType]}${entry.batch ? ` · batch ${entry.batch}` : ''}` : `In use${use?.batch ? ` · batch ${use.batch}` : ''}`;
+                  const what = [repair && 'Repair (breakdown)', (use || !repair) && usage].filter(Boolean).join(' · ');
+                  const since = repair && (!use || repair.activityStart < use.since) ? repair.activityStart : use?.since ?? entry?.activityStart ?? repair?.activityStart;
+                  const by = [repair?.enteredBy, use && (other ? `in ${use.source}` : entry?.enteredBy)].filter(Boolean).join(' · ');
+                  return (
+                    <tr key={i.eq.id} className="clickable" onClick={() => onOpen(i.eq.id)}>
+                      <td><strong>{i.eq.code}</strong></td><td>{what}</td><td>{since ? plantTime(since) : ''}</td><td>{by}</td>
+                    </tr>);
+                })}</tbody>
               </table>
             )}
           </section>

@@ -3,6 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Fields } from '../web/src/fields.js';
 import { EndUseDialog, UseCheck } from '../web/src/pages/EquipmentPage.js';
+import { inUseNow, sectionOf, type Item } from '../web/src/pages/Home.js';
 import { ApiError, joinParts, plainCode, plantTime, refusalLines, sterileLines, unsignedOlder, type Entry, type EquipmentStatus, type Product } from '../web/src/api.js';
 import { entryLines } from '../server/changes.js';
 import { dayText, timeText } from '../server/dates.js';
@@ -148,5 +149,28 @@ describe('the audit trail in words on the PDF copy (display round 21 Nov)', () =
     expect(auditActionText('overdue.recorded')).toBe('Overdue recorded');
     expect(auditActionText('signed.verified')).toBe('Signed: Verified');
     expect(auditActionText('something.new_kind')).toBe('Something new kind');
+  });
+});
+
+describe('R13-1: the home "In use" tile and list count the same set', () => {
+  const item = (id: number, over: Partial<EquipmentStatus>): Item => ({ eq: { id, code: `EQ-${id}`, active: true } as Item['eq'], st: status({ equipmentId: id, ...over }) });
+  const use = (source: string, batch: string) => ({ entryId: null, productId: null, batch, stage: '', since: '2026-12-01T05:00:00Z', source });
+  it('batch and analysis uses and open breakdown repairs are "In use"; a change over and a breakdown not yet in repair are not', () => {
+    const items = [
+      item(1, { state: 'in_use', inUse: use('Logbook', 'B1') }),
+      item(2, { state: 'in_use', inUse: use('TrueBatch Capsules', 'TC260010') }),
+      item(3, { state: 'in_use', inUse: use('Medhanta QLIMS', 'AN-1') }),
+      item(4, { state: 'out_of_service', blockers: ['Breakdown'] }),
+      item(5, { state: 'out_of_service', blockers: ['Breakdown'] }),
+      item(6, { state: 'in_change_over' }),
+      item(7, { state: 'clean' }),
+    ];
+    const repairs = new Map([[4, { id: 40, equipmentId: 4, logbookType: 'maintenance', activityStart: '2026-12-01T04:00:00Z' } as unknown as Entry]]);
+    const tile = items.filter((i) => sectionOf(i, repairs) === 'in_use').map((i) => i.eq.id);
+    const list = items.filter((i) => inUseNow(i, repairs)).map((i) => i.eq.id);
+    expect(tile).toEqual([1, 2, 3, 4]);
+    expect(list).toEqual(tile);
+    expect(sectionOf(items[4]!, repairs)).toBe('lifecycle');
+    expect(sectionOf(items[5]!, repairs)).toBe('change_over');
   });
 });
