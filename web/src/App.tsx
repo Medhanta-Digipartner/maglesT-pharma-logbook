@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, can, ApiError, DUE_LABEL, plantDay, plantTime, type Equipment, type EquipmentStatus, type Me } from './api.js';
 import { Login } from './pages/Login.js';
 import { Home } from './pages/Home.js';
@@ -8,16 +8,34 @@ import { EquipmentPage } from './pages/EquipmentPage.js';
 import { Breakdowns } from './pages/Breakdowns.js';
 import { WorkOrders } from './pages/WorkOrders.js';
 import { setServerTime } from './clock.js';
+import { onSessionEnd, remember, returnAfterSignIn } from './session.js';
 
 type Page = 'home' | 'masterdata' | 'settings' | 'equipment' | 'breakdowns' | 'workorders';
+const PAGES: Page[] = ['home', 'masterdata', 'settings', 'equipment', 'breakdowns', 'workorders'];
+// P-12: the page a session ended on is kept in the hash (#page=…), so signing in comes back to it.
+const hashPage = () => PAGES.find((p) => p === /(?:^#|&)page=(\w+)/.exec(window.location.hash)?.[1]);
 
 export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   // D-91: a QR scan lands on /#open=<id> (the server sent the browser here after sign-in); open that item's logbook.
   const scanned = (() => { const m = /(?:^#|&)open=(\d+)/.exec(window.location.hash); return m ? Number(m[1]) : undefined; })();
   // A reload keeps the page: the Logbooks filter lives in the URL hash (#logbooks=…), so that hash opens Logbooks.
-  const [page, setPage] = useState<Page>(() => (scanned !== undefined || /(?:^#|&)logbooks=/.test(window.location.hash) ? 'equipment' : 'home'));
+  const [page, setPage] = useState<Page>(() => (scanned !== undefined || /(?:^#|&)logbooks=/.test(window.location.hash) ? 'equipment' : hashPage() ?? 'home'));
   const [openId, setOpenId] = useState<number | undefined>(scanned);
+  // P-12: an API call answered 401: the sign-in screen shows, saying the session ended (only if a signed-in screen showed).
+  const [ended, setEnded] = useState(false);
+  const shown = useRef<{ me: Me | null | undefined; page: Page }>({ me: undefined, page });
+  shown.current = { me, page };
+  useEffect(() => onSessionEnd(() => {
+    const was = shown.current;
+    if (!was.me) return;
+    if (was.page !== 'home' && was.page !== 'equipment') {
+      try { window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#page=${was.page}`); } catch { /* ignore */ }
+      remember();
+    }
+    setEnded(true);
+    setMe(null);
+  }), []);
   // Phone width: the links fold behind one Menu button (desktop shows them as before).
   const [menuOpen, setMenuOpen] = useState(false);
   // A plant on the simulation clock says so on every screen, the sign-in screen too (GET /api/health needs no
@@ -39,7 +57,15 @@ export function App() {
 
   const refresh = useCallback(async () => {
     try {
-      setMe((await api<{ me: Me | null }>('GET', '/api/session')).me);
+      const now = (await api<{ me: Me | null }>('GET', '/api/session')).me;
+      setMe(now);
+      if (now) {
+        setEnded(false);
+        returnAfterSignIn();
+        // A page kept in the hash (same document, so no reload) opens here.
+        const p = /(?:^#|&)logbooks=/.test(window.location.hash) ? 'equipment' : hashPage();
+        if (p) setPage(p);
+      }
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) setMe(null);
       else throw e;
@@ -58,7 +84,7 @@ export function App() {
   }, [page]);
 
   if (me === undefined) return <>{banner}<main className="page">Loading…</main></>;
-  if (me === null) return <>{banner}<Login /></>;
+  if (me === null) return <>{banner}<Login ended={ended} /></>;
 
   // Ends the core session too (shared terminals): the browser goes to core's sign-out page.
   const logout = async () => {

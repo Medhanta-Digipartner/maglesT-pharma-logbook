@@ -2,6 +2,7 @@
 import { dayText, timeText } from '../../server/dates.js';
 import { FAILURE_CATEGORY_LABEL, MEANING_LABEL, PERFORMER_SIGNS, TYPE_LABEL } from '../../server/labels.js';
 import { serverNow, serverNowMs } from './clock.js';
+import { sessionEnded } from './session.js';
 export { timeText, FAILURE_CATEGORY_LABEL, MEANING_LABEL, PERFORMER_SIGNS };
 
 export class ApiError extends Error {
@@ -50,6 +51,8 @@ async function request<T>(method: 'GET' | 'POST' | 'PATCH' | 'PUT', url: string,
     credentials: 'same-origin',
   });
   const data = await res.json().catch(() => ({}));
+  // P-12: an ended session shows Sign in (every call, background polls too); a wrong signing password is not one.
+  if (res.status === 401 && data.error !== 'wrong_credentials') sessionEnded();
   if (!res.ok) {
     const problems: string[] = data.problems ?? [];
     // Never a raw code ("check_failed") on a screen: the server's own words, else the problems, else a plain sentence.
