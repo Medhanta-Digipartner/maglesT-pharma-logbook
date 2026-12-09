@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { addItem, call, directory, freshApp, login, proofFor, seedUser, type TestApp } from './helpers.js';
+import { addItem, asReport, call, directory, freshApp, login, proofFor, seedUser, type TestApp } from './helpers.js';
 
 // Engineering work orders (owner decision, 22 Nov 2026): raise, assign, start, record the work, Done (doer signs),
 // Close (a second person signs); permissions per employee; a breakdown's work order is closed before its release.
@@ -118,5 +118,17 @@ describe('work orders (D-86)', () => {
     expect((await post('qa1', `/api/workorders/${wo.id}/close`, { ...sig('qa1'), contentHash: await hashOf('qa1', wo.id, 'closeHash') })).statusCode).toBe(200);
     expect((await call(t.app, c.qa, 'POST', `/api/entries/${e.id}/release`, { ...sig('qa2'), contentHash: (await v()).contentHash })).statusCode).toBe(200);
     void release;
+
+    // D-99: the QA return to use is published on the work order (and on the breakdown entry) with who closed it.
+    const r = await asReport(t.owner, `select * from ${t.reportSchema}.work_order_v1 where number = '${wo.number}'`);
+    expect(r.error).toBeUndefined();
+    const emp = async (u: string) => (await t.owner<{ e: string }[]>`select employee_id::text as e from users where username = ${u}`)[0]!.e;
+    expect(r.rows![0]).toMatchObject({ entry_id: String(entryId), closed_by_name: 'QA1', closed_by_employee_id: await emp('qa1'),
+      released_by_name: 'QA2', released_by_employee_id: await emp('qa2') });
+    expect(r.rows![0]!.released_at).toBeInstanceOf(Date);
+    expect(Object.keys(r.rows![0]!).slice(-7)).toEqual(['equipment_master_id', 'entry_id', 'closed_by_name', 'closed_by_employee_id',
+      'released_by_name', 'released_by_employee_id', 'released_at']);
+    const en = await asReport(t.owner, `select subtype, released_by, released_by_employee_id from ${t.reportSchema}.entry_v1 where entry_id = ${entryId}`);
+    expect(en.rows![0]).toMatchObject({ subtype: 'breakdown', released_by: 'QA2', released_by_employee_id: await emp('qa2') });
   });
 });

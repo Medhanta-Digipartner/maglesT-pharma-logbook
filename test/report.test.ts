@@ -98,7 +98,10 @@ describe('report views (D-28)', () => {
     expect(rows[1]).toMatchObject({ entry_id: String(use.entryId), equipment_kind: 'equipment', product_code: 'PCM500', batch: 'PCM-2610-014', entered_by: 'OP1', late: false });
     expect(rows[1]!.activity_end).toBeInstanceOf(Date);
     expect(Object.keys(rows[0]!)).toEqual(['entry_id', 'version', 'equipment_code', 'equipment_kind', 'type', 'change', 'activity_start', 'activity_end',
-      'product_code', 'batch', 'data', 'entered_by', 'entered_at', 'late', 'signed', 'read_at', 'data_as_of', 'equipment_master_id']);
+      'product_code', 'batch', 'data', 'entered_by', 'entered_at', 'late', 'signed', 'read_at', 'data_as_of', 'equipment_master_id',
+      'subtype', 'result', 'check_point', 'cleaning_agent', 'sporicidal', 'disinfectant_lot', 'entered_by_employee_id',
+      'performed_by', 'performed_by_employee_id', 'performed_at', 'verified_by', 'verified_by_employee_id', 'verified_at',
+      'released_by', 'released_by_employee_id', 'released_at']);
 
     // Verifying the corrected version adds its signature; data_as_of moves to the signature time.
     await verify('sup1', corrected.json().id);
@@ -168,7 +171,8 @@ describe('report views (D-28)', () => {
       const rows = await view(v, `${v === 'equipment_v1' ? 'code' : 'equipment_code'} = 'MID-1'`);
       expect(rows.length, v).toBeGreaterThan(0);
       for (const r of rows) {
-        expect(Object.keys(r).at(-1), v).toBe('equipment_master_id');
+        // D-99 added columns after it on entry_v1 (16) and work_order_v1 (6).
+        expect(Object.keys(r).at(-1 - ({ entry_v1: 16, work_order_v1: 6 }[v] ?? 0)), v).toBe('equipment_master_id');
         expect(r.equipment_master_id, v).toBe(master);
       }
     }
@@ -179,6 +183,31 @@ describe('report views (D-28)', () => {
     const rel = await view('reliability_v1', `equipment_id = ${local!.id}`);
     expect(rel.length).toBeGreaterThan(0);
     expect(rel.every((r) => r.equipment_master_id === null)).toBe(true);
+  });
+
+  it('D-99: entry_v1 codes the check (subtype, result, point), the cleaning agent and who performed / verified it', async () => {
+    await approve('area_cleaning', '');
+    await approve('glove_integrity', '');
+    const room = (await addItem(t, { code: 'CHK-ROOM', name: 'Room CHK', kind: 'area', location: 'Block C' })) as number;
+    const iso = (await addItem(t, { code: 'CHK-ISO', name: 'Isolator CHK', kind: 'equipment', location: 'Block C', sterile: true })) as number;
+    const clean = await entry('op1', room, { logbookType: 'area_cleaning', activityStart: ago(20), activityEnd: ago(15),
+      data: { cleaningType: 'weekly', agent: 'Hydrogen peroxide 6 %', sporicidal: true, disinfectantLot: 'HP-26-07' }, signature: sig('op1') });
+    await verify('sup1', clean.id);
+    await entry('op1', iso, { logbookType: 'glove_integrity', activityStart: ago(10), data: { port: 'P2', method: 'pressure decay', result: 'pass' }, signature: sig('op1') });
+    const emp = async (u: string) => (await t.owner<{ e: string }[]>`select employee_id::text as e from users where username = ${u}`)[0]!.e;
+
+    const [c1] = await view('entry_v1', `equipment_code = 'CHK-ROOM'`);
+    expect(c1).toMatchObject({ type: 'area_cleaning', subtype: 'weekly', result: null, check_point: null, cleaning_agent: 'Hydrogen peroxide 6 %',
+      sporicidal: true, disinfectant_lot: 'HP-26-07', entered_by_employee_id: await emp('op1'), performed_by: 'OP1', performed_by_employee_id: await emp('op1'),
+      verified_by: 'SUP1', verified_by_employee_id: await emp('sup1'), released_by: null, released_at: null });
+    expect(c1!.verified_at).toBeInstanceOf(Date);
+    const [g1] = await view('entry_v1', `equipment_code = 'CHK-ISO'`);
+    expect(g1).toMatchObject({ type: 'glove_integrity', subtype: null, result: 'pass', check_point: 'P2', cleaning_agent: null, sporicidal: null,
+      performed_by: 'OP1', verified_by: null, verified_at: null });
+    // A calibration gives its result and has no subtype.
+    const [cal] = await view('entry_v1', `type = 'calibration'`);
+    expect(cal!.result).toMatch(/^(pass|fail)$/);
+    expect(cal!.subtype).toBeNull();
   });
 });
 

@@ -52,6 +52,9 @@ master_data's own views.
 Every equipment-keyed view (`equipment_v1`, `entry_v1`, `calibration_v1`, `overdue_v1`, `equipment_status_v1`,
 `reliability_v1`, `work_order_v1`) ends with `equipment_master_id`, the master-data item id of the item (D-98), so readers
 join on the id instead of the code; null for an item without a master id (a Logbook not yet moved to the platform).
+`entry_v1` also gives each entry's coded `subtype`, `result`, `check_point`, the area-cleaning agent / sporicidal / lot, and who
+performed, verified and released it (names, core employee ids, times); `work_order_v1` gives its breakdown entry, who closed it
+and the QA return to use (D-99).
 `report.reliability_v1` (D-77) publishes MTBF and MTTR per item per calendar month (plant time, last 24 months), the same
 numbers as the breakdown register: MTBF = in-service hours (minus downtime) / breakdowns, MTTR = downtime hours / breakdowns; a breakdown whose repair is not finished counts once its repair ends (D-95).
 `report.equipment_status_v1` (D-45) publishes each item's status as the Logbook works it out (for TrueBatch Tablets), refreshed
