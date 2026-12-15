@@ -8,7 +8,7 @@ import { ReasonDialog } from '../components/ReasonDialog.js';
 // the Historian), each planned as a work order in one click or dismissed with a reason. Advice only.
 
 export interface Rec {
-  ref: string; id: number; source: 'sensor' | 'history' | 'historian'; sourceLabel: string; rule: string; equipmentId: number | null; code: string; name: string; place: string;
+  ref: string; id: number; source: 'sensor' | 'history' | 'historian' | 'calibration'; sourceLabel: string; rule: string; equipmentId: number | null; code: string; name: string; place: string;
   modeKey: string; modeName: string; action: string; checks: string; effect: string; priority: string; dueDate: string; status: string; confidence: string;
   reasons: string[]; evidence: Record<string, unknown>; workOrder: { id: number; number: string | null; status: string | null; statusLabel?: string } | null;
   supersededBy: string | null; closedAt: string | null; closedBy: string | null; closeNote: string | null; createdAt: string; machineUrl: string | null;
@@ -17,7 +17,7 @@ interface Mode { key: string; name: string; action: string; checks: string; effe
 interface Person { id: number; name: string }
 const PRIORITY_CHIP: Record<string, string> = { urgent: 'chip-bad', high: 'chip-bad', medium: 'chip-warn', low: 'chip-info' };
 const PRIORITY_WORD: Record<string, string> = { urgent: 'Urgent', high: 'High', medium: 'Medium', low: 'Low' };
-const SOURCE_CHIP: Record<string, string> = { sensor: 'chip-info', history: 'chip-off', historian: 'chip-info' };
+const SOURCE_CHIP: Record<string, string> = { sensor: 'chip-info', history: 'chip-off', historian: 'chip-info', calibration: 'chip-info' };
 const problemsOf = (err: unknown) => refusalLines(err, {}).join(' ');
 
 // Owner 15 Dec 2026 (D-104): no separate predictive-maintenance page. Each machine's own page shows its recommendations,
@@ -170,7 +170,9 @@ export function WearChart({ w }: { w: NonNullable<Watch['result']>; unit: string
 
 export function MachineCondition({ equipment, me, onOpenWorkOrder, empty = false }: { equipment: Equipment; me: Me; onOpenWorkOrder: (id: number) => void; empty?: boolean }) {
   const [r, setR] = useState<{ mode: string; enabled: boolean; mayDecide: boolean; historianOff: string | null; items: Rec[]; covered: Rec[]; watches: Watch[]; tags: LiveTag[] } | null>(null);
-  const load = useCallback(() => { void api<NonNullable<typeof r>>('GET', `/api/maintenance/machine/${equipment.id}`).then(setR).catch(() => setR(null)); }, [equipment.id]);
+  const load = useCallback(() => { void api<NonNullable<typeof r>>('GET', `/api/maintenance/machine/${equipment.id}`)
+    // D-106: calibration suggestions are on the item's Predictive calibration tab.
+    .then((d) => setR({ ...d, items: d.items.filter((x) => x.source !== 'calibration') })).catch(() => setR(null)); }, [equipment.id]);
   useEffect(load, [load]);
   void me;
   if (!r) return empty ? <p className="muted">Loading…</p> : null;

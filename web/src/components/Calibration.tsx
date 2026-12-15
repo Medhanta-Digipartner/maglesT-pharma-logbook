@@ -3,6 +3,7 @@ import { api, ApiError, plantDay, plantTime } from '../api.js';
 import { SignDialog } from './SignDialog.js';
 import { ReasonDialog } from './ReasonDialog.js';
 import { Spark } from './Snapshot.js';
+import { RecCard, type Rec } from '../pages/Maintenance.js';
 
 // D-102: predictive calibration of one item: drift chart, prediction, interval proposal (QA), out-of-tolerance impact,
 // and calibration watches on machine data. Advice only: the item's status and interval are not changed here.
@@ -65,14 +66,21 @@ export function DriftChart({ cals, d }: { cals: CalPoint[]; d: Drift }) {
   );
 }
 
-export function CalibrationPanel({ equipmentId, onChanged }: { equipmentId: number; onChanged?: () => void }) {
+// D-106 (owner 15 Dec 2026): the item's "Predictive calibration" tab: drift, predicted out-of-tolerance date, interval
+// proposal and QA's decision, batches to check, and the calibration suggestions (plan / dismiss), which are no longer on
+// the Predictive maintenance tab.
+export function CalibrationPanel({ equipmentId, onChanged, onOpenWorkOrder }: { equipmentId: number; onChanged?: () => void; onOpenWorkOrder?: (id: number) => void }) {
   const [r, setR] = useState<CalDetail | null>(null);
   const [error, setError] = useState('');
   const [approving, setApproving] = useState<Proposal | null>(null);
   const [rejecting, setRejecting] = useState<Proposal | null>(null);
   const [adding, setAdding] = useState(false);
   const [retiring, setRetiring] = useState<CalWatch | null>(null);
-  const load = useCallback(() => { api<CalDetail>('GET', `/api/calibration/${equipmentId}`).then(setR).catch((e: Error) => setError(e.message)); }, [equipmentId]);
+  const [recs, setRecs] = useState<{ items: Rec[]; mayDecide: boolean } | null>(null);
+  const load = useCallback(() => {
+    api<CalDetail>('GET', `/api/calibration/${equipmentId}`).then(setR).catch((e: Error) => setError(e.message));
+    api<{ items: Rec[]; mayDecide: boolean }>('GET', `/api/maintenance/machine/${equipmentId}`).then(setRecs).catch(() => setRecs(null));
+  }, [equipmentId]);
   useEffect(load, [load]);
   const reload = () => { load(); onChanged?.(); };
   if (error) return <p className="error">{error}</p>;
@@ -80,8 +88,10 @@ export function CalibrationPanel({ equipmentId, onChanged }: { equipmentId: numb
   const d = r.drift;
   const open = r.proposals.find((p) => p.status === 'open');
   return (
-    <section className="card" aria-label="Calibration trend">
-      <h2>{r.calibrations.length ? 'Calibration trend' : 'Calibration'}</h2>
+    <section className="card" aria-label="Predictive calibration">
+      <h2>Predictive calibration</h2>
+      {recs?.items.filter((x) => x.source === 'calibration').map((x) => (
+        <RecCard key={x.ref} x={x} compact mayDecide={recs.mayDecide} reload={reload} onOpenWorkOrder={(id) => onOpenWorkOrder?.(id)} />))}
       {r.calibrations.length > 0 && <>
       <p className="muted">Advice only: worked out from the as-found and as-left errors of the calibrations. The interval is kept in master data; QA decides a proposal here.</p>
       <DriftChart cals={r.calibrations} d={d} />

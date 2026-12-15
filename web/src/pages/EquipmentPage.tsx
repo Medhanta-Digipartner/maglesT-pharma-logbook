@@ -118,13 +118,23 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
   const [products, setProducts] = useState<Product[]>([]);
   const [form, setForm] = useState<{ type: string; correcting?: Entry; completing?: Entry; preset?: Record<string, unknown> } | null>(null);
   const [activity, setActivity] = useState('');
-  // D-102: the Calibration page's outlook opens an item on its Calibration tab (one-time hint).
+  // D-102: the Calibration page's outlook opens an item on its Predictive calibration tab (one-time hint).
   const [tab, setTab] = useState<'log' | 'history' | 'reservations' | 'workorders' | 'condition' | 'calibration'>(() => {
     const hint = sessionStorage.getItem('lead.openTab');
     sessionStorage.removeItem('lead.openTab');
     return hint === 'calibration' ? 'calibration' : 'log';
   });
   const [woOpen, setWoOpen] = useState<number | null>(null);
+  // D-106: the Predictive calibration tab where calibration applies: an instrument, an item calibrated on a schedule, or one
+  // with calibrations or calibration watches (or machine tags a site engineer may watch).
+  const [calData, setCalData] = useState(false);
+  const calKnown = equipment.kind === 'instrument' || equipment.needsCalibration || !!equipment.calibrationFrequencyDays;
+  useEffect(() => {
+    if (calKnown || equipment.kind === 'area') return;
+    void api<{ calibrations: unknown[]; watches: unknown[]; tags: unknown[]; maySetUp: boolean }>('GET', `/api/calibration/${equipment.id}`)
+      .then((r) => setCalData(r.calibrations.length > 0 || r.watches.length > 0 || (r.maySetUp && r.tags.length > 0)), () => {});
+  }, [equipment.id, calKnown, equipment.kind]);
+  const calApplies = equipment.kind !== 'area' && (calKnown || calData);
   const [wos, setWos] = useState<WorkOrder[]>([]);
   const [raisingFor, setRaisingFor] = useState<Entry | null>(null);
   const [verifying, setVerifying] = useState<Entry | null>(null);
@@ -249,9 +259,9 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
         <button className={tab === 'reservations' ? 'on' : ''} onClick={() => setTab('reservations')}>Reservations</button>
         <button className={tab === 'workorders' ? 'on' : ''} onClick={() => { setWoOpen(null); setTab('workorders'); }}>Work orders{woCount(wos)}</button>
         {equipment.kind !== 'area' && <button className={tab === 'condition' ? 'on' : ''} onClick={() => setTab('condition')}>Predictive maintenance</button>}
-        {equipment.kind !== 'area' && <button className={tab === 'calibration' ? 'on' : ''} onClick={() => setTab('calibration')}>Calibration</button>}
+        {calApplies && <button className={tab === 'calibration' ? 'on' : ''} onClick={() => setTab('calibration')}>Predictive calibration</button>}
       </div>
-      {tab === 'calibration' && <CalibrationPanel equipmentId={equipment.id} />}
+      {tab === 'calibration' && <CalibrationPanel equipmentId={equipment.id} onOpenWorkOrder={(id) => { setWoOpen(id); setTab('workorders'); }} />}
       {tab === 'condition' && <MachineCondition equipment={equipment} me={me} onOpenWorkOrder={(id) => { setWoOpen(id); setTab('workorders'); }} empty />}
       {tab === 'history' && <HistoryCard me={me} equipment={equipment} products={products} />}
       {tab === 'reservations' && <Reservations me={me} equipment={equipment} onChange={load} />}

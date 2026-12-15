@@ -370,6 +370,8 @@ const SEV_COLOR: Record<string, string> = { critical: C.over, major: '#d9622b', 
 const limits = (r: AbRow) => (r.low === null && r.high === null ? '' : `${r.low ?? '–'} to ${r.high ?? '–'}`);
 function Abnormal({ d }: { d: AbData | null }) {
   const [kind, setKind] = useState<string | null>(null);
+  // D-106: the first 50 rows, then 50 more at a time (a long list made the phone page very long).
+  const [shown, setShown] = useState(50);
   if (!d) return <div className="dash-panel"><div className="skel skel-line w40" /><div className="skel skel-block" /></div>;
   if (d.error) return <section className="dash-panel"><p className="error">The batch records could not be read just now. Try again in a minute.</p></section>;
   if (!d.linked) return <section className="dash-panel"><p className="muted">TrueBatch not linked: no batch records to read on this site.</p></section>;
@@ -383,7 +385,7 @@ function Abnormal({ d }: { d: AbData | null }) {
         <div className="panel-head"><h2>Analysis and suggestions</h2><span className="muted">fixed rules over the abnormal records only</span></div>
         <ul className="insights">{a.insights.map((x, n) => <li key={n} className={x.level}><span className="ins-tag">{x.level === 'high' ? 'Act now' : x.level === 'medium' ? 'Look into' : 'OK'}</span>{x.text}</li>)}</ul>
         <div className="three-col">
-          <div><h4>By type</h4><Bars rows={a.byKind.map((r) => ({ key: r.key, label: KIND_LABEL[r.key] ?? r.key, n: r.n, color: C.life }))} onPick={(k) => setKind(kind === k ? null : k)} /></div>
+          <div><h4>By type</h4><Bars rows={a.byKind.map((r) => ({ key: r.key, label: KIND_LABEL[r.key] ?? r.key, n: r.n, color: C.life }))} onPick={(k) => { setKind(kind === k ? null : k); setShown(50); }} /></div>
           <div><h4>By severity</h4><Bars rows={a.bySeverity.map((r) => ({ key: r.key, label: r.key, n: r.n, color: SEV_COLOR[r.key] ?? C.grey }))} /></div>
           <div><h4>Batches with most records</h4><Bars rows={a.byBatch.map((r) => ({ key: r.key, label: r.key, n: r.n, color: C.use }))} /></div>
         </div>
@@ -391,11 +393,11 @@ function Abnormal({ d }: { d: AbData | null }) {
       </section>
       <section className="dash-panel" aria-label="Exceptions and abnormalities">
         <div className="panel-head"><h2>{kind ? KIND_LABEL[kind] ?? kind : 'Exceptions and abnormalities'}</h2><span className="pill bad">{rows.length}</span>
-          {kind && <button className="link" onClick={() => setKind(null)}>Show all</button>}</div>
+          {kind && <button className="link" onClick={() => { setKind(null); setShown(50); }}>All types</button>}</div>
         {rows.length === 0 ? <p className="all-good"><span aria-hidden="true">✓</span> Nothing abnormal.</p> : (
           <div className="table-wrap"><table className="plain-table">
             <thead><tr><th>Batch</th><th>What</th><th>Value</th><th>Severity</th><th>Status</th><th>Source</th><th>When</th></tr></thead>
-            <tbody>{rows.map((r) => (
+            <tbody>{rows.slice(0, shown).map((r) => (
               <tr key={r.key}><td className="nowrap"><strong>{r.batch ?? '—'}</strong>{r.product && <small className="cell-sub">{r.product}</small>}</td>
                 <td>{r.what}<small className="cell-sub">{KIND_LABEL[r.kind] ?? r.kind}{r.where ? ` · ${r.where}` : ''}</small></td>
                 <td className="nowrap">{r.value !== null ? `${r.value}${r.unit ? ` ${r.unit}` : ''}` : ''}{limits(r) && <small className="cell-sub">limits {limits(r)}</small>}</td>
@@ -403,6 +405,7 @@ function Abnormal({ d }: { d: AbData | null }) {
                 <td>{r.status}</td><td>{r.sources.join(' + ')}</td><td className="nowrap">{shortTime(r.at)}</td></tr>))}</tbody>
           </table></div>
         )}
+        {rows.length > shown && <p className="show-more"><button onClick={() => setShown(shown + 50)}>Show more ({rows.length - shown} more)</button></p>}
       </section>
     </>
   );
