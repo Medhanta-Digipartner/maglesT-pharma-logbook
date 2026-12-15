@@ -3,11 +3,13 @@ import type { Sql } from '../db.js';
 import { requirePermission } from '../auth.js';
 import { logbookItems, type LogbookItem } from '../master.js';
 import { LOGBOOK_TYPES } from '../logbook-types.js';
+import { ABNORMAL_DAYS, analyse } from '../abnormal.js';
 
 // Owner 2026-11-13 (D-41): the home dashboard.
 //  1. Compliance: share of scheduled activities (cleaning, PM, calibration, requalification) done before their deadline.
 //  2. Pending review and approval: what waits for me, and (for senior people) what waits with others, by department and age.
 // D-68: the third part (exceptions and abnormalities from Batchwright's batch records) went with Batchwright.
+//  3. D-105: back, from the TrueBatch products and the Historian (server/abnormal.ts).
 
 export const COMPLIANCE_DAYS = 30;
 export const LATE_AFTER_HOURS = 8;          // one shift: a pending review older than this is "getting late"
@@ -106,5 +108,12 @@ export function dashboardRoutes(app: FastifyInstance, sql: Sql) {
     }, {})).map(([department, c]) => ({ department, ...c })).sort((a, b) => (b.normal + b.late) - (a.normal + a.late)) : null;
     return { lateAfterHours: LATE_AFTER_HOURS, total: all.length, forMe, mine, others, byDepartment };
   });
-}
 
+  app.get('/api/dashboard/exceptions', anyUser, async () => {
+    if (!app.abnormal) return { linked: false };
+    const items = await logbookItems(sql, app.master);
+    const codes = new Map(items.map((i) => [i.itemId, i.code]));
+    const r = await app.abnormal.read(ABNORMAL_DAYS, (id) => codes.get(id) ?? null);
+    return { linked: true, days: ABNORMAL_DAYS, sources: r.sources, off: r.off, rows: r.rows.slice(0, 300), analysis: analyse(r.rows) };
+  });
+}

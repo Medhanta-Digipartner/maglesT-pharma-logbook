@@ -69,6 +69,9 @@ own collector): calibration watches on a redundant sensor pair, a transmitter's 
 **Breakdown snapshot (D-103).** A new breakdown entry keeps the readings of its machine's tags of the 30 minutes before it
 occurred and the alarms in that window (frozen copy with sha256; `GET /api/entries/:id/snapshot`), also given to the
 breakdown suggestion.
+**Open exceptions and abnormalities (D-105).** Home's third part reads the linked TrueBatch products' `reading_v1`,
+`deviation_note_v1`, `line_check_v1`, `inspection_v1`, `filter_integrity_v1`, `steriliser_cycle_v1` and the Historian's `excursion_v1`,
+`cpv_parameter_v1`, `finding_v1` (`GET /api/dashboard/exceptions`; read only; the same event once, with both sources).
 `report.reliability_v1` (D-77) publishes MTBF and MTTR per item per calendar month (plant time, last 24 months), the same
 numbers as the breakdown register: MTBF = in-service hours (minus downtime) / breakdowns, MTTR = downtime hours / breakdowns; a breakdown whose repair is not finished counts once its repair ends (D-95).
 `report.equipment_status_v1` (D-45) publishes each item's status as the Logbook works it out (for TrueBatch Tablets), refreshed

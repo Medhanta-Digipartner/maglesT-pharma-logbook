@@ -15,6 +15,7 @@ import { TRUEBATCH_PROVIDERS, trueBatchUrlKey } from './truebatch-providers.js';
 import { sqlTraining } from './training.js';
 import { sqlSops } from './sops.js';
 import { sqlHistorian } from './historian.js';
+import { abnormalReader } from './abnormal.js';
 import { httpMlClient } from './ml.js';
 import { schedulePdm } from './pdm-jobs.js';
 
@@ -61,6 +62,7 @@ const trueBatchUses = lims ? [...tbUses, sqlLabUses(lims)] : tbUses;
 const master = sqlMaster(md);
 const qualification = qual ? sqlQualification(qual) : null;
 const app = await buildApp({ sql, signOn, proofKey, master, qualification, deviations: dv ? sqlDeviations(dv) : null, batches, trueBatchUses, cycles, training: rec ? sqlTraining(rec) : null, sops: qms ? sqlSops(qms) : null, historian: hist ? sqlHistorian(hist) : null,
+  abnormal: abnormalReader(tbLinks.map((l) => ({ name: l.provider.name, q: l.q })), hist),
   ml: config.ML_URL ? httpMlClient(config.ML_URL) : null,
   machineData: { share: config.EDGE_SHARE ?? null, collectorName: config.MD_COLLECTOR_NAME, demo: config.MACHINE_DATA_DEMO === '1' }, logger: true, cookieSecure: config.COOKIE_SECURE, speech, advisor, publicBaseUrl: publicBaseUrl(config), statusCacheMs: 15_000,
   simulated: process.env.MEDHANTA_SIMULATED === '1' });

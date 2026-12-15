@@ -9,9 +9,16 @@ import { serverNow } from '../clock.js';
 //     lifecycle management, change over, in use) that zooms into each section.
 //  2. Pending review and approval: mine (green normal, yellow getting late) and, for senior people, others' by department.
 // D-68: the third part (exceptions and abnormalities from Batchwright's batch records) went with Batchwright.
+//  3. D-105: open exceptions and abnormalities, back: from the TrueBatch products and the Historian (server/abnormal.ts).
 
 export interface Item { eq: Equipment; st: EquipmentStatus }
-type Tab = 'compliance' | 'review';
+type Tab = 'compliance' | 'review' | 'abnormal';
+// D-105: part 3, open exceptions and abnormalities from the TrueBatch products and the Historian (read only).
+interface AbRow { key: string; kind: string; severity: 'critical' | 'major' | 'minor'; open: boolean; batch: string | null; product: string | null; where: string | null;
+  what: string; value: number | null; unit: string | null; low: number | null; high: number | null; at: string; status: string; sources: string[] }
+interface AbData { linked: boolean; days?: number; sources?: string[]; off?: string[]; rows?: AbRow[]; error?: boolean;
+  analysis?: { total: number; open: number; critical: number; both: number; bySeverity: { key: string; n: number }[]; byKind: { key: string; n: number }[];
+    bySource: { key: string; n: number }[]; byBatch: { key: string; n: number }[]; insights: { level: 'high' | 'medium' | 'info'; text: string }[] } }
 interface Compliance { days: number; total: number; onTime: number; percent: number | null;
   byKind: Record<'cleaning' | 'pm' | 'calibration' | 'requalification', { total: number; onTime: number; missed: number; percent: number | null }> }
 interface Pending { kind: 'verify' | 'release' | 'approve'; id: number; equipmentId: number | null; code: string; name: string; what: string; by: string;
@@ -357,6 +364,50 @@ function Review({ d, onOpen, exceptions, onExceptions }: { d: PendingData | null
 }
 
 
+const KIND_LABEL: Record<string, string> = { reading: 'Reading out of limits', check: 'Failed check', deviation: 'Deviation note', excursion: 'Live excursion',
+  spc: 'Outside validated range', finding: 'Historian finding' };
+const SEV_COLOR: Record<string, string> = { critical: C.over, major: '#d9622b', minor: C.due };
+const limits = (r: AbRow) => (r.low === null && r.high === null ? '' : `${r.low ?? '–'} to ${r.high ?? '–'}`);
+function Abnormal({ d }: { d: AbData | null }) {
+  const [kind, setKind] = useState<string | null>(null);
+  if (!d) return <div className="dash-panel"><div className="skel skel-line w40" /><div className="skel skel-block" /></div>;
+  if (d.error) return <section className="dash-panel"><p className="error">The batch records could not be read just now. Try again in a minute.</p></section>;
+  if (!d.linked) return <section className="dash-panel"><p className="muted">TrueBatch not linked: no batch records to read on this site.</p></section>;
+  const a = d.analysis!;
+  const rows = d.rows!.filter((r) => !kind || r.kind === kind).sort((x, y) => Number(y.open) - Number(x.open) || y.at.localeCompare(x.at));
+  return (
+    <>
+      <p className="muted">From {d.sources!.join(', ')} · last {d.days} days and everything still open · read only.</p>
+      {d.off!.length > 0 && <p className="error" role="alert">Not reachable just now: {d.off!.join(', ')}. The rest is shown.</p>}
+      <section className="dash-panel" aria-label="Analysis">
+        <div className="panel-head"><h2>Analysis and suggestions</h2><span className="muted">fixed rules over the abnormal records only</span></div>
+        <ul className="insights">{a.insights.map((x, n) => <li key={n} className={x.level}><span className="ins-tag">{x.level === 'high' ? 'Act now' : x.level === 'medium' ? 'Look into' : 'OK'}</span>{x.text}</li>)}</ul>
+        <div className="three-col">
+          <div><h4>By type</h4><Bars rows={a.byKind.map((r) => ({ key: r.key, label: KIND_LABEL[r.key] ?? r.key, n: r.n, color: C.life }))} onPick={(k) => setKind(kind === k ? null : k)} /></div>
+          <div><h4>By severity</h4><Bars rows={a.bySeverity.map((r) => ({ key: r.key, label: r.key, n: r.n, color: SEV_COLOR[r.key] ?? C.grey }))} /></div>
+          <div><h4>Batches with most records</h4><Bars rows={a.byBatch.map((r) => ({ key: r.key, label: r.key, n: r.n, color: C.use }))} /></div>
+        </div>
+        <p className="muted small">By source: {a.bySource.map((s) => `${s.key} ${s.n}`).join(' · ')}{a.both ? ` · ${a.both} seen by both (one row each)` : ''}</p>
+      </section>
+      <section className="dash-panel" aria-label="Exceptions and abnormalities">
+        <div className="panel-head"><h2>{kind ? KIND_LABEL[kind] ?? kind : 'Exceptions and abnormalities'}</h2><span className="pill bad">{rows.length}</span>
+          {kind && <button className="link" onClick={() => setKind(null)}>Show all</button>}</div>
+        {rows.length === 0 ? <p className="all-good"><span aria-hidden="true">✓</span> Nothing abnormal.</p> : (
+          <div className="table-wrap"><table className="plain-table">
+            <thead><tr><th>Batch</th><th>What</th><th>Value</th><th>Severity</th><th>Status</th><th>Source</th><th>When</th></tr></thead>
+            <tbody>{rows.map((r) => (
+              <tr key={r.key}><td className="nowrap"><strong>{r.batch ?? '—'}</strong>{r.product && <small className="cell-sub">{r.product}</small>}</td>
+                <td>{r.what}<small className="cell-sub">{KIND_LABEL[r.kind] ?? r.kind}{r.where ? ` · ${r.where}` : ''}</small></td>
+                <td className="nowrap">{r.value !== null ? `${r.value}${r.unit ? ` ${r.unit}` : ''}` : ''}{limits(r) && <small className="cell-sub">limits {limits(r)}</small>}</td>
+                <td><span className="sev" style={{ background: SEV_COLOR[r.severity] }}>{r.severity}</span></td>
+                <td>{r.status}</td><td>{r.sources.join(' + ')}</td><td className="nowrap">{shortTime(r.at)}</td></tr>))}</tbody>
+          </table></div>
+        )}
+      </section>
+    </>
+  );
+}
+
 export function Home({ me, onOpen }: { me: Me; onOpen: (equipmentId: number) => void }) {
   const [tab, setTab] = useState<Tab>('compliance');
   const [equipment, setEquipment] = useState<Equipment[]>([]);
@@ -365,6 +416,7 @@ export function Home({ me, onOpen }: { me: Me; onOpen: (equipmentId: number) => 
   const [compliance, setCompliance] = useState<Compliance | null>(null);
   const [pending, setPending] = useState<PendingData | null>(null);
   const [raised, setRaised] = useState<Overdue | null>(null);
+  const [abnormal, setAbnormal] = useState<AbData | null>(null);
   const [updated, setUpdated] = useState<string | null>(null);
 
   // Owner 2026-11-14 (speed): every read starts at once and each part shows as soon as its data is in; until the plant
@@ -378,6 +430,7 @@ export function Home({ me, onOpen }: { me: Me; onOpen: (equipmentId: number) => 
       get<Compliance>('/api/dashboard/compliance').then(setCompliance).catch(() => setCompliance(null)),
       get<PendingData>('/api/dashboard/pending').then(setPending).catch(() => setPending(null)),
       get<Overdue>(`/api/overdue?show=waiting&limit=${OVERDUE_PAGE}`).then(setRaised).catch(() => setRaised(null)),
+      get<AbData>('/api/dashboard/exceptions').then(setAbnormal).catch(() => setAbnormal({ linked: true, error: true })),
     ];
     await Promise.all([main, ...rest]);
     setUpdated(serverNow().toISOString());
@@ -407,6 +460,9 @@ export function Home({ me, onOpen }: { me: Me; onOpen: (equipmentId: number) => 
   const tabs: { key: Tab; title: string; value: string; sub: string; tone: string; loading?: boolean }[] = [
     { key: 'compliance', title: 'Compliance', value: pct === null || pct === undefined ? '—' : `${pct}%`, sub: 'on-time logbook completion', loading: compliance === null && !updated, tone: pct === null || pct === undefined ? '' : pct >= 95 ? 'ok' : pct >= 85 ? 'warn' : 'bad' },
     { key: 'review', title: 'Workflow', value: String(pending ? pending.forMe.length + (raised?.mayDecide ? raised.waiting : 0) : '—'), sub: `waiting for me${pending?.others ? ` · ${pending.total} pending in the plant` : ''}`, loading: pending === null && !updated, tone: pending?.forMe.some((p) => p.late) || (raised?.mayDecide && raised.waiting > 0) ? 'warn' : 'info' },
+    { key: 'abnormal', title: 'Open exceptions and abnormalities', value: abnormal?.analysis ? String(abnormal.analysis.total) : '—',
+      sub: abnormal && !abnormal.linked && !abnormal.error ? 'TrueBatch not linked' : abnormal?.analysis ? `${abnormal.analysis.open} open · ${abnormal.analysis.critical} critical · last ${abnormal.days} days` : 'from the batch records and live data',
+      loading: abnormal === null && !updated, tone: abnormal?.analysis ? (abnormal.analysis.critical || abnormal.analysis.open ? 'bad' : abnormal.analysis.total ? 'warn' : 'ok') : '' },
   ];
 
   return (
@@ -463,6 +519,7 @@ export function Home({ me, onOpen }: { me: Me; onOpen: (equipmentId: number) => 
           </section>
         </>
       )}
+      {tab === 'abnormal' && <Abnormal d={abnormal} />}
       {tab === 'review' && <Review d={pending} onOpen={onOpen} exceptions={raised?.mayDecide ? raised.waiting : 0} onExceptions={() => setTab('compliance')} />}
     </>
   );
