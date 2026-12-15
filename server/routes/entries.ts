@@ -1,3 +1,4 @@
+import { storeSnapshot } from '../snapshot.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import type { Sql, Tx } from '../db.js';
@@ -374,7 +375,10 @@ async function activeProduct(tx: Tx, master: Master, id: number) {
 // The item's kind never changes; sterile and classified are the Logbook's own settings (D-29).
 async function loadEquipment(tx: Tx, id: number): Promise<EquipmentInfo> {
   const [eq] = await tx<EquipmentInfo[]>`
-    select kind, sterile, classified from equipment where id = ${id} for update`;
+    select kind, sterile, classified,
+      (select (d.details->>'calTolerance')::float8 from equipment_details d where d.equipment_id = equipment.id order by d.version desc limit 1) as "calTolerance",
+      (select d.details->>'calUnit' from equipment_details d where d.equipment_id = equipment.id order by d.version desc limit 1) as "calUnit"
+    from equipment where id = ${id} for update`;
   if (!eq) throw new EntryError(404, 'not_found');
   return eq;
 }
@@ -559,6 +563,11 @@ export function entryRoutes(app: FastifyInstance, sql: Sql) {
         return row;
       });
       if (!created) return { ok: true };
+      // D-103: a breakdown keeps the machine's readings of the 30 minutes before it occurred (frozen copy).
+      const d = created.data as Record<string, unknown>;
+      if (b.logbookType === 'maintenance' && d.kind === 'breakdown' && typeof d.occurredAt === 'string') {
+        await storeSnapshot(app, sql, Number(created.entry_id), equipmentId, new Date(d.occurredAt)).catch((e: Error) => req.log.warn(`breakdown snapshot: ${e.message}`));
+      }
       return reply.code(201).send({ id: created.id, entryId: created.entry_id, late: created.late });
     } catch (e) {
       return send(reply, e);

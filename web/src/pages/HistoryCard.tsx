@@ -55,6 +55,7 @@ export function HistoryCard({ me, equipment, products = [] }: { me: Me; equipmen
             </dd>
             <dt>Product contact / MOC</dt><dd>{d.productContactMoc || '—'}</dd>
             <dt>SOPs</dt><dd>{d.sopRefs || '—'}</dd>
+            {d.calTolerance != null && <><dt>Calibration tolerance</dt><dd>+/-{d.calTolerance} {d.calUnit}</dd></>}
             <dt>Record</dt><dd className="muted">Version {data!.details!.version}, {data!.details!.changedBy}, {plantTime(data!.details!.changedAt)}: {data!.details!.reason}</dd>
           </>}
         </dl>
@@ -258,6 +259,10 @@ function DetailsDialog({ equipmentId, current, onCancel, onDone }: {
         <label>Last requalification<input type="date" value={d.lastRequalification ?? ''} onChange={(e) => set('lastRequalification', e.target.value || null)} /></label>
         <label>Product-contact parts / MOC<textarea value={d.productContactMoc} onChange={(e) => set('productContactMoc', e.target.value)} /></label>
         <SopPicker label="SOP references" value={d.sopRefs} onChange={(v) => set('sopRefs', v)} />
+        <div className="row">
+          <label>Calibration tolerance (+/-)<input inputMode="decimal" value={d.calTolerance ?? ''} onChange={(e) => { const v = e.target.value.trim().replace(',', '.'); set('calTolerance', v === '' ? null : Number(v)); }} /></label>
+          <label>Tolerance unit<input value={d.calUnit ?? ''} maxLength={20} onChange={(e) => set('calUnit', e.target.value)} /></label>
+        </div>
         <label>Reason for the change<input value={reason} onChange={(e) => setReason(e.target.value)} /></label>
         {problems.length > 0 && <ul className="error">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
         <div className="actions">

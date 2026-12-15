@@ -1,3 +1,4 @@
+import { snapshotOf, snapshotText } from '../snapshot.js';
 import type { FastifyInstance } from 'fastify';
 import type { Sql } from '../db.js';
 import { audit } from '../audit.js';
@@ -46,9 +47,11 @@ export function adviceRoutes(app: FastifyInstance, sql: Sql, advisor: AdviceProv
     if (!similar.length) return off('There are no related past breakdowns yet, so there is nothing to suggest from.');
     if (!limit.take(user.id)) return reply.code(429).send({ error: 'rate_limited', problems: ['Too many suggestions in the last hour. Try later.'] });
 
+    // D-103: the machine's readings of the 30 minutes before the breakdown (frozen with the record) are extra input.
+    const snap = await snapshotOf(sql, row.entry_id);
     let result;
     try {
-      result = await advisor.advise(ADVICE_INSTRUCTIONS, advicePrompt(row, similar));
+      result = await advisor.advise(ADVICE_INSTRUCTIONS, advicePrompt(row, similar) + snapshotText(snap));
     } catch (e) {
       if (e instanceof AdviceError) {
         if (e.code !== 'rejected') limit.refund(user.id);
@@ -66,7 +69,7 @@ export function adviceRoutes(app: FastifyInstance, sql: Sql, advisor: AdviceProv
     const [clock] = await sql<{ now: Date }[]>`select now() as now`;
     await audit(sql, { actorId: user.id, action: 'breakdown_advice.generated', objectType: 'entry', objectId: row.id, new: {
       entryId: row.entry_id, provider: advisor.name, model: advisor.model, modelVersion: result.modelVersion, responseId: result.responseId,
-      basedOn: similar.map((x) => x.entryId), advice } });
+      basedOn: similar.map((x) => x.entryId), snapshotSha256: snap?.sha256 ?? null, advice } });
     return { entryId: row.entry_id, similar: listed, advice, adviceNote: null, model: result.modelVersion, generatedAt: clock!.now };
   });
 }

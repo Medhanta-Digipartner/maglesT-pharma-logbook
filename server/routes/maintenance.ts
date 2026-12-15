@@ -14,6 +14,8 @@ import { insertWorkOrder, workOrderPeople } from './workorders.js';
 import { analyzeWatch, machineDataMode, parseRegisterMap, watchCols, watchContent, watchFrom, type PdmResult, type WatchRow } from '../machine-data.js';
 import { applyDedupe, historianKey, recommendFromWear, refreshHistory, syncOutcomes } from '../pdm.js';
 import { MlOff } from '../ml.js';
+import { refreshCalibration } from '../calibration.js';
+import { impactReader } from './calibration.js';
 
 // D-101 (owner 15 Dec 2026): the Maintenance page (one list of recommendations from LEAD's machine data, LEAD's
 // history and the Historian; plan as a work order in one click, dismiss with a reason), the machine's condition (wear
@@ -29,7 +31,7 @@ export async function pdmEnabled(sql: Sql): Promise<boolean> {
 }
 
 interface RecRow {
-  id: number; equipment_id: number; source: 'sensor' | 'history'; rule: string; mode_key: string; watch_id: number | null; status: string; priority: string;
+  id: number; equipment_id: number; source: 'sensor' | 'history' | 'calibration'; rule: string; mode_key: string; watch_id: number | null; status: string; priority: string;
   due_date: string; confidence: string; reasons: string[]; evidence: Record<string, unknown>; work_order_id: number | null; superseded_by: string | null;
   created_at: Date; updated_at: Date; closed_at: Date | null; closed_by_name: string | null; close_note: string | null;
   wo_number: string | null; wo_status: string | null;
@@ -86,7 +88,10 @@ export function maintenanceRoutes(app: FastifyInstance, sql: Sql) {
     if (!force && Date.now() - lastRefresh < 60_000) return;
     refreshing = (async () => {
       await syncOutcomes(sql);
-      if (await pdmEnabled(sql)) await refreshHistory(sql, items);
+      if (await pdmEnabled(sql)) {
+        await refreshHistory(sql, items);
+        await refreshCalibration(sql, items, impactReader(app, sql));
+      }
       await applyDedupe(sql, app.historian);
       lastRefresh = Date.now();
     })().finally(() => { refreshing = null; });
@@ -104,9 +109,9 @@ export function maintenanceRoutes(app: FastifyInstance, sql: Sql) {
     const mode = modeByKey(r.mode_key);
     const e = r.evidence;
     return {
-      ref: `logbook:rec:${r.id}`, id: r.id, source: r.source, sourceLabel: r.source === 'sensor' ? 'LEAD machine data' : 'LEAD logbook history',
+      ref: `logbook:rec:${r.id}`, id: r.id, source: r.source, sourceLabel: r.source === 'sensor' ? 'LEAD machine data' : r.source === 'calibration' ? 'LEAD calibration' : 'LEAD logbook history',
       rule: r.rule, equipmentId: r.equipment_id, code: item?.code ?? '', name: item?.name ?? '', place: item?.place ?? '',
-      modeKey: r.mode_key, modeName: mode.name, action: String(e.action ?? mode.action), checks: String(e.checks ?? mode.checks), effect: String(e.effect ?? mode.effect),
+      modeKey: r.mode_key, modeName: String(e.mode_name ?? mode.name), action: String(e.action ?? mode.action), checks: String(e.checks ?? mode.checks), effect: String(e.effect ?? mode.effect),
       priority: r.priority, dueDate: r.due_date, status: r.status, confidence: r.confidence, reasons: r.reasons, evidence: e,
       workOrder: r.work_order_id ? { id: r.work_order_id, number: r.wo_number, status: r.wo_status, statusLabel: WO_STATUS_LABEL[r.wo_status ?? ''] } : null,
       supersededBy: r.superseded_by, closedAt: r.closed_at, closedBy: r.closed_by_name, closeNote: r.close_note, createdAt: r.created_at, machineUrl: null as string | null,
@@ -206,14 +211,16 @@ export function maintenanceRoutes(app: FastifyInstance, sql: Sql) {
       e.checks || mode.checks ? `Checks: ${String(e.checks || mode.checks)}` : '',
       `Why: ${r.reasons.join(' ')}`,
       `If not done: ${String(e.effect ?? mode.effect)}`,
-      `LEAD recommendation ${r.id} (${r.source === 'sensor' ? 'machine data' : 'logbook history'}, ${r.priority} priority, ${r.confidence} confidence). Advice only.`,
+      `LEAD recommendation ${r.id} (${r.source === 'sensor' ? 'machine data' : r.source === 'calibration' ? 'calibration' : 'logbook history'}, ${r.priority} priority, ${r.confidence} confidence). Advice only.`,
     ].filter(Boolean).join('\n').slice(0, 2000);
     const user = req.user!;
     try {
       const woId = await sql.begin(async (tx) => {
         const [lock] = await tx<{ status: string }[]>`select status from pdm_recommendations where id = ${id} for update`;
         if (lock?.status !== 'open') throw Object.assign(new Error('x'), { problems: ['This recommendation is no longer open.'] });
-        const w = await insertWorkOrder(tx, user, { equipmentId: r.equipment_id, kind: 'preventive', title: `${mode.name}${r.rule === 'repeat' ? ' (repeat failure)' : ''}`.slice(0, 200),
+        const cal = r.source === 'calibration';
+        const w = await insertWorkOrder(tx, user, { equipmentId: r.equipment_id, kind: cal ? (r.rule === 'cal_oot' ? 'other' : 'calibration') : 'preventive',
+          title: `${cal ? `${String(e.mode_name ?? 'Calibration')}${r.rule === 'cal_oot' ? ': batch impact check' : ': unscheduled calibration'}` : mode.name}${r.rule === 'repeat' ? ' (repeat failure)' : ''}`.slice(0, 200),
           description, targetDate: body.data.targetDate !== undefined && body.data.targetDate !== null ? body.data.targetDate : r.due_date, assignee, sourceRef: `logbook:rec:${r.id}` });
         await tx`update pdm_recommendations set status = 'planned', work_order_id = ${w}, updated_at = now() where id = ${id}`;
         await audit(tx, { actorId: user.id, action: 'maintenance.planned', objectType: 'maintenance', objectId: id, new: { workOrderId: w } });

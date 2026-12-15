@@ -683,3 +683,25 @@ button.link.inline { padding: 0; min-height: 0; font-weight: inherit; }
   .pdm-details { grid-template-columns: 1fr; gap: 2px; }
   .pdm-details dt { margin-top: 6px; }
 }
+
+/* D-102 calibration trend, D-103 breakdown readings */
+.drift-chart .tol-band { fill: var(--ok-soft, #e8f3ec); }
+.drift-chart .zero { stroke: var(--line); stroke-width: 1; }
+.drift-chart .due-line { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 3; }
+.drift-chart .adjust { stroke: var(--muted); stroke-width: 1; }
+.drift-chart .pt-found { fill: var(--info); }
+.drift-chart .pt-left { fill: var(--card); stroke: var(--info); stroke-width: 1.5; }
+.drift-chart .pt-bad { fill: var(--bad); }
+.cal-legend .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin: 0 4px 0 10px; vertical-align: middle; }
+.cal-legend .dot.found { background: var(--info); }
+.cal-legend .dot.left { background: var(--card); border: 1.5px solid var(--info); }
+.cal-legend .dot.bad { background: var(--bad); }
+.cal-facts dd.bad, td.bad { color: var(--bad); font-weight: 600; }
+.proposal, .impact { border-left: 4px solid var(--warn); padding: 4px 0 4px 12px; margin: 12px 0; }
+.impact { border-left-color: var(--bad); }
+.cal-watch { border-top: 1px solid var(--line); padding: 8px 0; }
+.cal-watch .chip { margin-left: 8px; }
+.spark { color: var(--info); vertical-align: middle; }
+.snap-table td, .snap-table th { white-space: nowrap; }
+.small { font-size: 12px; }
+.snapshot code { word-break: break-all; }

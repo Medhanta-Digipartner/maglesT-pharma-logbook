@@ -109,7 +109,7 @@ You get the new breakdown and the plant's own records of related past breakdowns
 Use only these records: do not add causes, parts or part numbers that are not in them. Every cause, check and part
 names the entry numbers it rests on. Prefer what fixed the problem on the same machine, then on the same make and
 model, then on the same machine type; records of the same failure type on other machines are weaker evidence, use
-them only where the failure clearly matches (for example the same kind of motor or drive trip). Point out repeat failures. If the records do not cover this failure, say so,
+them only where the failure clearly matches (for example the same kind of motor or drive trip). Point out repeat failures. When machine readings from the 30 minutes before the breakdown are given, use them to point at the likely cause (for example a temperature or current rising before a trip) and say which reading you rest on. If the records do not cover this failure, say so,
 set enoughHistory to false and keep the lists short or empty. Write plain, short English for an engineer on the shop floor.
 This is advice only: the engineer decides, and the repair is recorded and signed in the logbook as usual.`;
 

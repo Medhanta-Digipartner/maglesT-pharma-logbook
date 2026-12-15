@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api, plantDay, plantTime, refusalLines, type Equipment, type Me } from '../api.js';
 import { SignDialog } from '../components/SignDialog.js';
+import { CalibrationOverview } from '../components/Calibration.js';
 import { ReasonDialog } from '../components/ReasonDialog.js';
 
 // D-101 (owner 15 Dec 2026): predictive maintenance in LEAD. One list of recommendations (LEAD's machine data, LEAD's
@@ -27,7 +28,7 @@ const problemsOf = (err: unknown) => refusalLines(err, {}).join(' ');
 const refText = (ref: string | null) => (!ref ? '' : ref.startsWith('historian:rec:') ? `Historian recommendation ${ref.slice(14)}` : ref.startsWith('logbook:rec:') ? `LEAD recommendation ${ref.slice(12)}` : ref);
 
 export function Maintenance({ me, onOpenItem, onOpenWorkOrder }: { me: Me; onOpenItem: (id: number) => void; onOpenWorkOrder: (id: number) => void }) {
-  const [tab, setTab] = useState<'recs' | 'data' | 'how'>('recs');
+  const [tab, setTab] = useState<'recs' | 'cal' | 'data' | 'how'>('recs');
   const [r, setR] = useState<ListResponse | null>(null);
   const [error, setError] = useState('');
   const load = useCallback(() => { void api<ListResponse>('GET', '/api/maintenance').then(setR).catch((e) => setError(problemsOf(e))); }, []);
@@ -38,11 +39,13 @@ export function Maintenance({ me, onOpenItem, onOpenWorkOrder }: { me: Me; onOpe
       <p className="muted">Predictive maintenance: what to do, by when and why, from machine data and the logbook history. Advice only: it never changes an item's status, a due date or a maintenance interval.</p>
       <nav className="subtabs" aria-label="Maintenance">
         <button className={tab === 'recs' ? 'tab on' : 'tab'} onClick={() => setTab('recs')}>Recommendations</button>
+        <button className={tab === 'cal' ? 'tab on' : 'tab'} onClick={() => setTab('cal')}>Calibration</button>
         {r?.mode === 'own' && <button className={tab === 'data' ? 'tab on' : 'tab'} onClick={() => setTab('data')}>Machine data</button>}
         <button className={tab === 'how' ? 'tab on' : 'tab'} onClick={() => setTab('how')}>How predictions work</button>
       </nav>
       {error && <p className="error" role="alert">{error}</p>}
       {!r ? <p>Loading…</p> : tab === 'recs' ? <Recommendations r={r} reload={load} onOpenItem={onOpenItem} onOpenWorkOrder={onOpenWorkOrder} />
+        : tab === 'cal' ? <CalibrationOverview onOpen={(id) => { sessionStorage.setItem('lead.openTab', 'calibration'); onOpenItem(id); }} />
         : tab === 'data' ? <MachineData me={me} /> : <HowItWorks />}
     </>
   );
@@ -574,6 +577,14 @@ function HowItWorks() {
           time at the current rate; priority urgent / high / medium / low from the status and the days left.</p>
         <p><strong>Logbook history (supporting).</strong> The failure mode of each breakdown is read from its text (library words and letter fragments). The same failure
           mode on the same machine twice or more within 180 days is a repeat failure: find the root cause.</p>
+        <p><strong>Calibration (D-102).</strong> Each calibration records the error found before adjustment (as found) and after it (as left) against the item's tolerance.
+          The drift rate is the change from one calibration's as-left to the next one's as-found, per day. From it: the error expected today, the date it would reach the
+          tolerance and, with two intervals or more, an interval proposal (shorter if it would go out before the next calibration, longer if it stays within half the
+          tolerance) that QA approves or rejects with an e-signature; the interval itself is changed in master data. An as-found error outside the tolerance lists the
+          batches that used the item since its last good calibration. With machine data, calibration watches compare two sensors on the same thing, read a smart
+          transmitter's own status, and look for a reading creeping over weeks in the same kind of run. All of it is a suggestion to the calibration owner.</p>
+        <p><strong>Breakdown readings (D-103).</strong> When a breakdown is recorded, the readings of the machine's tags of the 30 minutes before it, and the alarms in
+          that window, are copied into the record (read only, with a check sum) and given to the breakdown suggestion.</p>
         <p><strong>With the Historian linked</strong> its recommendations are listed here too. Same machine and failure mode: the Historian's counts, LEAD's own is shown as covered.</p>
         <p><strong>Limits.</strong> Advice only: a person decides, and nothing changes an item's status, a due date or a maintenance interval. A wear watch needs a sensible
           threshold from engineering and a few days of data; few breakdowns mean few history findings. The confidence on each card says how sure the estimate is.</p>

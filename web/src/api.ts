@@ -415,11 +415,14 @@ export interface Details {
   lastRequalification: string | null;
   productContactMoc: string;
   sopRefs: string;
+  // D-102: calibration tolerance (+/-) and unit; calibration entries copy them.
+  calTolerance?: number | null;
+  calUnit?: string;
 }
 export const EMPTY_DETAILS: Details = {
   assetNumber: '', capacity: '', installationDate: null, supplier: '',
   qualificationStatus: 'not_qualified', iq: { date: null, ref: '' }, oq: { date: null, ref: '' }, pq: { date: null, ref: '' },
-  lastRequalification: null, productContactMoc: '', sopRefs: '',
+  lastRequalification: null, productContactMoc: '', sopRefs: '', calTolerance: null, calUnit: '',
 };
 export const QUALIFICATION_LABEL: Record<Details['qualificationStatus'], string> = {
   not_qualified: 'Not qualified', in_qualification: 'In qualification', qualified: 'Qualified', requalification_due: 'Requalification due',

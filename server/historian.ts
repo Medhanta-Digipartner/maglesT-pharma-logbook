@@ -41,7 +41,18 @@ export interface Historian {
   openFor(itemIds: string[]): Promise<HistorianRec[]>;
   /** One recommendation (any status), or undefined. */
   one(recommendationId: number): Promise<HistorianRec | undefined>;
+  /** D-102 / D-103: the machine tags of these master-data items (report.tag_v1). */
+  tags(itemIds: string[]): Promise<HistorianTag[]>;
+  /** Hourly values of these tags whose hour overlaps [from, to] (report.tag_hourly_v1; the Historian publishes hourly). */
+  hourly(tagIds: number[], from: Date, to: Date): Promise<HourlyValue[]>;
+  /** Limit excursions (alarms) of these items that overlap [from, to] (report.excursion_v1). */
+  excursions(itemIds: string[], from: Date, to: Date): Promise<HistorianExcursion[]>;
+  /** Batch runs of these items overlapping [from, to] (report.batch_v1): when the machine ran a batch. */
+  batchRuns(itemIds: string[], from: Date, to: Date): Promise<{ equipmentId: string; batchNo: string; product: string; start: Date; end: Date | null }[]>;
 }
+export interface HistorianTag { tagId: number; name: string; equipmentId: string; unit: string; dataType: string; description: string; active: boolean }
+export interface HourlyValue { tagId: number; hour: Date; avg: number | null; min: number | null; max: number | null; n: number }
+export interface HistorianExcursion { tag: string; unit: string; level: string; direction: string; limitValue: number | null; start: Date; end: Date | null; worst: number | null }
 
 export const HISTORIAN_OFF = 'Connection to the Historian is off: its maintenance recommendations are not shown. Try again later or ask your administrator.';
 export class HistorianOff extends ConnectionOff {
@@ -70,6 +81,23 @@ export function sqlHistorian(q: Sql, schema = 'report'): Historian {
     openFor: (itemIds) => read(async () => (itemIds.length ? await q<Record<string, unknown>[]>`
       select ${cols} from ${view} where status in ('open', 'planned') and equipment_id::text = any(${itemIds}::text[])
       order by case priority when 'urgent' then 0 when 'high' then 1 when 'medium' then 2 else 3 end, due_date, recommendation_id limit 500` : []).map(map)),
+    tags: (itemIds) => read(async () => (itemIds.length ? await q<Record<string, unknown>[]>`
+      select tag_id, name, equipment_id::text, unit, data_type, description, active from ${q(`${schema}.tag_v1`)}
+      where equipment_id::text = any(${itemIds}::text[]) order by name limit 2000` : []).map((r) => ({ tagId: Number(r.tag_id), name: String(r.name),
+      equipmentId: String(r.equipment_id), unit: String(r.unit ?? ''), dataType: String(r.data_type ?? 'number'), description: String(r.description ?? ''), active: r.active !== false }))),
+    hourly: (tagIds, from, to) => read(async () => (tagIds.length ? await q<Record<string, unknown>[]>`
+      select tag_id, hour, avg, min, max, n from ${q(`${schema}.tag_hourly_v1`)}
+      where tag_id = any(${tagIds}::int[]) and hour > ${new Date(from.getTime() - 3600_000)} and hour <= ${to} order by tag_id, hour limit 100000` : [])
+      .map((r) => ({ tagId: Number(r.tag_id), hour: r.hour as Date, avg: num(r.avg), min: num(r.min), max: num(r.max), n: Number(r.n ?? 0) }))),
+    excursions: (itemIds, from, to) => read(async () => (itemIds.length ? await q<Record<string, unknown>[]>`
+      select tag, unit, level, direction, limit_value, start_ts, end_ts, worst from ${q(`${schema}.excursion_v1`)}
+      where equipment_id::text = any(${itemIds}::text[]) and start_ts <= ${to} and (end_ts is null or end_ts >= ${from}) order by start_ts limit 200` : [])
+      .map((r) => ({ tag: String(r.tag), unit: String(r.unit ?? ''), level: String(r.level ?? ''), direction: String(r.direction ?? ''), limitValue: num(r.limit_value),
+        start: r.start_ts as Date, end: (r.end_ts as Date | null) ?? null, worst: num(r.worst) }))),
+    batchRuns: (itemIds, from, to) => read(async () => (itemIds.length ? await q<Record<string, unknown>[]>`
+      select equipment_id::text, batch_no, product, start_ts, end_ts from ${q(`${schema}.batch_v1`)}
+      where equipment_id::text = any(${itemIds}::text[]) and start_ts <= ${to} and (end_ts is null or end_ts >= ${from}) order by start_ts limit 5000` : [])
+      .map((r) => ({ equipmentId: String(r.equipment_id), batchNo: String(r.batch_no ?? ''), product: String(r.product ?? ''), start: r.start_ts as Date, end: (r.end_ts as Date | null) ?? null }))),
     one: (id) => read(async () => {
       const [r] = await q<Record<string, unknown>[]>`select ${cols} from ${view} where recommendation_id = ${id}`;
       return r ? map(r) : undefined;

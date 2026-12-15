@@ -72,7 +72,7 @@ export const usesOffHistoryNote = (source: string) => `Connection to ${source} i
 // D-72 (suite finding S30): the item's uses recorded in the TrueBatch products (equipment_use_v1), read live, as read-only
 // rows of the history. A product that does not answer is left out and named in a note. A packing use's product (its view
 // has none) comes from the batch records, when they answer.
-async function trueBatchHistory(sql: Sql, uses: TrueBatchUses[], batches: BatchRecords | null, id: number, from: Date, to: Date) {
+export async function trueBatchHistory(sql: Sql, uses: TrueBatchUses[], batches: BatchRecords | null, id: number, from: Date, to: Date) {
   const [row] = await sql<{ code: string }[]>`select code from equipment where id = ${id}`;
   if (!row || !uses.length) return { events: [] as Event[], notes: [] as string[] };
   const read = await Promise.all(uses.map((u) => u.inPeriod(row.code, from, to).catch((e) => {

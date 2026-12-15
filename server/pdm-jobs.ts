@@ -1,3 +1,4 @@
+import { runCalWatches } from './calibration.js';
 import type { FastifyInstance } from 'fastify';
 import type { Sql } from './db.js';
 import { ensureCollector, machineDataMode, retention, rollup, watchCols, watchFrom, type WatchRow } from './machine-data.js';
@@ -35,7 +36,7 @@ export function schedulePdm(app: FastifyInstance, sql: Sql, log: Log): () => voi
     .catch((e: Error) => log(`machine data: collector key not written: ${e.message}`));
   const roll = guard('rollup', async () => { while ((await rollup(sql)) >= 5000) { /* catch up after a back-fill */ } });
   const thin = guard('retention', () => retention(sql));
-  const watch = guard('wear watches', async () => { await runWatches(app, sql, log); await app.pdmRefresh(); });
+  const watch = guard('wear watches', async () => { await runWatches(app, sql, log); await runCalWatches(app, sql); await app.pdmRefresh(); });
   timers.push(setInterval(roll, 60_000), setInterval(thin, 3600_000), setInterval(watch, 600_000));
   setTimeout(watch, 30_000).unref?.();
   for (const t of timers) t.unref?.();

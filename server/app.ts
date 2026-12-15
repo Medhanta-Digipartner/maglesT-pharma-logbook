@@ -32,6 +32,7 @@ import type { Historian } from './historian.js';
 import type { MlClient } from './ml.js';
 import { edgeRoutes, type MachineDataOptions } from './machine-data.js';
 import { maintenanceRoutes } from './routes/maintenance.js';
+import { calibrationRoutes } from './routes/calibration.js';
 import { trainingRoutes } from './routes/training.js';
 import { batchRoutes } from './routes/batches.js';
 import { reservationRoutes } from './routes/reservations.js';
@@ -190,6 +191,7 @@ export async function buildApp({ sql, signOn, master, qualification = null, devi
   workOrderRoutes(app, sql);
   edgeRoutes(app, sql, machineData);
   maintenanceRoutes(app, sql);
+  calibrationRoutes(app, sql);
   dashboardRoutes(app, sql);
   trainingRoutes(app, sql);
   pickListRoutes(app, sql);

@@ -70,6 +70,10 @@ export const DATA_SCHEMAS: Record<string, z.ZodTypeAny> = {
     // Plant-local date YYYY-MM-DD (D-19); a real calendar date (not e.g. 2026-02-30).
     nextDue: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isRealDate, 'not a real date'),
     remarks: z.string().trim().max(1000).default(''),
+    // D-102: the error found before adjustment (as found) and after it (as left), in the tolerance's unit; the server
+    // copies the item's tolerance and unit into the entry (tolerance, unit) and works out asFoundOot.
+    asFound: z.number().finite().optional(),
+    asLeft: z.number().finite().optional(),
     ...outOfLimit,
   }),
   area_cleaning: z.object({
@@ -195,6 +199,9 @@ export interface EquipmentInfo {
   kind: 'equipment' | 'instrument' | 'area';
   sterile: boolean;
   classified: boolean;
+  // D-102: the item's calibration tolerance (largest allowed error, +/-) and unit, from its details (null: not set).
+  calTolerance?: number | null;
+  calUnit?: string | null;
 }
 
 const HAS_CHECKLIST = new Set(['equipment_cleaning', 'area_cleaning', 'general_log', 'change_over']);
@@ -255,6 +262,24 @@ export function checkData(
     if (String(data.nextDue) <= calibrationDay) problems.push('The next due date must be after the calibration date.');
     if (data.result === 'fail' && (!String(data.comment ?? '').trim() || !String(data.deviationRef ?? '').trim())) {
       problems.push('A failed calibration needs a comment and a deviation reference.');
+    }
+    // D-102: as found / as left against the item's tolerance (copied into the entry so it reads on its own).
+    delete data.tolerance; delete data.unit; delete data.asFoundOot;
+    const tol = equipment.calTolerance ?? null;
+    if (data.asLeft !== undefined && data.asFound === undefined) problems.push('Give the as-found error too (the error before adjustment).');
+    if (tol !== null && tol > 0) {
+      data.tolerance = tol;
+      data.unit = equipment.calUnit ?? '';
+      if (data.asFound !== undefined) {
+        data.asFoundOot = Math.abs(data.asFound as number) > tol;
+        const left = (data.asLeft ?? data.asFound) as number;
+        if (data.result === 'pass' && Math.abs(left) > tol) problems.push(`The error left (${left}) is outside the tolerance of +/-${tol} ${data.unit}: the result cannot be pass.`);
+        if (data.asFoundOot && (!String(data.comment ?? '').trim() || !String(data.deviationRef ?? '').trim())) {
+          problems.push(`As found (${data.asFound}) was outside the tolerance of +/-${tol} ${data.unit}: give a comment and a deviation reference (batches since the last good calibration need checking).`);
+        }
+      }
+    } else if (data.asFound !== undefined && equipment.kind === 'instrument') {
+      problems.push('Set the calibration tolerance in the item\'s details first, so the as-found error can be checked.');
     }
   }
   // D-83 (A11/D4): a leak test against an approved limit is read in the limit's unit, and the result follows from the

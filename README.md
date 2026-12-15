@@ -61,6 +61,14 @@ column names (plus `equipment_code`, `source` sensor / history, `rule`, `confide
 Historian's collector image) switch on LEAD's own machine data when no Historian is linked; the platform runs both as
 `logbook-ml` and `logbook-edge`. `MD_COLLECTOR_NAME` (default plant-edge), `MACHINE_DATA_DEMO=1` (the collector's simulated
 machines). Recommendations need the approved site setting "Predictive maintenance"; they are advice only.
+**Predictive calibration (D-102).** Calibration entries take the as-found and as-left error; the tolerance and its unit
+come from the item's details. Per instrument: drift, predicted out-of-tolerance date, an interval proposal QA approves
+with an e-signature (the interval itself stays in master data), and the batches to check after an as-found out of
+tolerance. With machine data (the Historian's published `tag_v1`, `tag_hourly_v1`, `excursion_v1`, `batch_v1`, or LEAD's
+own collector): calibration watches on a redundant sensor pair, a transmitter's status tag, and a slow shift.
+**Breakdown snapshot (D-103).** A new breakdown entry keeps the readings of its machine's tags of the 30 minutes before it
+occurred and the alarms in that window (frozen copy with sha256; `GET /api/entries/:id/snapshot`), also given to the
+breakdown suggestion.
 `report.reliability_v1` (D-77) publishes MTBF and MTTR per item per calendar month (plant time, last 24 months), the same
 numbers as the breakdown register: MTBF = in-service hours (minus downtime) / breakdowns, MTTR = downtime hours / breakdowns; a breakdown whose repair is not finished counts once its repair ends (D-95).
 `report.equipment_status_v1` (D-45) publishes each item's status as the Logbook works it out (for TrueBatch Tablets), refreshed

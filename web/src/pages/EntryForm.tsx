@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { api, nDays, ApiError, pickable, LEAK_UNITS, refusalLines, getSignProof, joinParts, plantDay, FAILURE_CATEGORIES, localInputValue, fromLocalInput, PERFORMER_SIGNS, TYPE_LABEL, VOICE_LANGUAGE_LABEL, type Entry, type Equipment, type Me, type Part, type BatchChoice, type Product, type Settings, type VoiceConfig, type VoiceDraft } from '../api.js';
+import { api, nDays, ApiError, pickable, LEAK_UNITS, refusalLines, getSignProof, joinParts, plantDay, FAILURE_CATEGORIES, localInputValue, fromLocalInput, PERFORMER_SIGNS, TYPE_LABEL, VOICE_LANGUAGE_LABEL, type Entry, type Equipment, type EquipmentCard, type Me, type Part, type BatchChoice, type Product, type Settings, type VoiceConfig, type VoiceDraft } from '../api.js';
 import { TrainingLine } from '../components/TrainingLine.js';
 import type { WorkOrder } from './WorkOrders.js';
 import { VoiceButton } from '../components/VoiceNote.js';
@@ -17,7 +17,7 @@ const EMPTY: Record<string, Data> = {
     kind: 'preventive', description: '', workDone: '', impactAssessment: '', reportedBy: '', failureCategory: '', rootCause: '', parts: [],
     partsNone: false, toolsUsed: '', doneBy: '', vendorName: '', serviceReportRef: '', workOrderRef: '', deviationRef: '', postRepairChecks: '', recalibrationNeeded: false,
   },
-  calibration: { result: 'pass', certificateRef: '', nextDue: '', remarks: '', comment: '', deviationRef: '' },
+  calibration: { result: 'pass', certificateRef: '', nextDue: '', asFound: '', asLeft: '', remarks: '', comment: '', deviationRef: '' },
   area_cleaning: { cleaningType: 'daily', agent: '', sporicidal: false, disinfectantLot: '', checklist: {}, remarks: '' },
   general_log: { checklist: {}, notes: '' },
   // Owner 2026-11-12: change over and requalification.
@@ -74,6 +74,17 @@ function sterileTestPayload(data: Data, settings: Settings): Data {
   if (out.test === 'leak' && raw !== '') out.leakRate = Number(raw.replace(',', '.')); else delete out.leakRate;
   if (out.test !== 'leak' || settings.leakLimit || out.leakRate === undefined) delete out.leakUnit;
   if (out.test === 'leak') out.testPackLot = '';
+  return out;
+}
+
+// D-102: a calibration as the server takes it: as found / as left as numbers (decimal comma accepted), empty ones left
+// out; the tolerance, its unit and the out-of-tolerance flag are the server's.
+function calibrationPayload(data: Data): Data {
+  const { tolerance: _t, unit: _u, asFoundOot: _o, ...out } = data;
+  for (const k of ['asFound', 'asLeft']) {
+    const raw = String(out[k] ?? '').trim();
+    if (raw === '') delete out[k]; else out[k] = Number(raw.replace(',', '.'));
+  }
   return out;
 }
 
@@ -146,6 +157,15 @@ export function EntryForm({
   // person changes it.
   const [nextDueTouched, setNextDueTouched] = useState(false);
   const calEvery = equipment.calibrationFrequencyDays ?? null;
+  // D-102: the item's calibration tolerance (details), shown with as found / as left.
+  const [tol, setTol] = useState<{ value: number; unit: string } | null>(null);
+  useEffect(() => {
+    if (type !== 'calibration') return;
+    void api<EquipmentCard>('GET', `/api/equipment/${equipment.id}/details`).then((c) => {
+      const d = c.details?.details;
+      setTol(d?.calTolerance != null ? { value: d.calTolerance, unit: d.calUnit ?? '' } : null);
+    }).catch(() => setTol(null));
+  }, [type, equipment.id]);
   const setStart = (v: string) => {
     setStartRaw(v);
     if (type === 'calibration' && !correcting && !nextDueTouched && calEvery) setData((d) => ({ ...d, nextDue: addDays(v.slice(0, 10), calEvery) }));
@@ -260,7 +280,7 @@ export function EntryForm({
             comment: data.comment,
             deviationRef: data.deviationRef,
           }
-        : type === 'steriliser_test' ? sterileTestPayload(data, settings) : data,
+        : type === 'steriliser_test' ? sterileTestPayload(data, settings) : type === 'calibration' ? calibrationPayload(data) : data,
     };
     // Completing with the end left as offered means "now", to the second, as "End use" does (review S9).
     if (showEnd) body.activityEnd = completing && end === initialEnd ? serverNow().toISOString() : fromLocalInput(end).toISOString();
@@ -407,6 +427,13 @@ export function EntryForm({
           <>
             <label htmlFor="entry-next-due">Next due<input id="entry-next-due" type="date" value={String(data.nextDue ?? '').slice(0, 10)} onChange={(e) => { setNextDueTouched(true); set('nextDue', e.target.value); }} /></label>
             {calEvery && !correcting && <p className="muted">Filled from the calibration interval in master data: every {nDays(calEvery)}.</p>}
+            <div className="row">
+              <label>As found (error before adjustment){tol ? ` (${tol.unit})` : ''}<input inputMode="decimal" value={String(data.asFound ?? '')} onChange={(e) => set('asFound', e.target.value)} /></label>
+              <label>As left (error after adjustment){tol ? ` (${tol.unit})` : ''}<input inputMode="decimal" value={String(data.asLeft ?? '')} onChange={(e) => set('asLeft', e.target.value)} /></label>
+            </div>
+            <p className="muted">{tol ? `Tolerance +/-${tol.value} ${tol.unit} (item details). Leave "as left" empty if nothing was adjusted.` : 'No calibration tolerance in the item\'s details: as found / as left can be recorded once it is set.'}</p>
+            {tol && String(data.asFound ?? '').trim() !== '' && Math.abs(Number(String(data.asFound).replace(',', '.'))) > tol.value
+              && <p className="reason">As found is outside the tolerance: give a comment and a deviation reference. Batches since the last good calibration will be listed for checking.</p>}
           </>
         )}
         {type === 'requalification' && <RequalificationFields data={data} setData={setData} equipment={equipment} />}

@@ -240,7 +240,7 @@ export async function syncOutcomes(sql: Sql) {
 /** The failure-mode key of a Historian recommendation: its own key (Historian 0010), else from its failure-mode text. */
 export const historianKey = (r: HistorianRec) => (r.failureModeKey && FAILURE_MODES.some((m) => m.key === r.failureModeKey) ? r.failureModeKey : guessMode(`${r.failureMode} ${r.action}`).key);
 
-const RANK = { historian: 0, sensor: 1, history: 2 } as const;
+const RANK = { historian: 0, sensor: 1, history: 2, calibration: 3 } as const;
 /** Dedupe (pure): of the open items with the same machine (master-data item id) and failure-mode key, the strongest source
  * stays; returns, for each weaker LEAD recommendation id, the reference of the one that covers it. */
 export function coveredBy(items: { ref: string; lrId: number | null; source: keyof typeof RANK; itemId: string | null; modeKey: string }[]) {
@@ -262,7 +262,7 @@ export function coveredBy(items: { ref: string; lrId: number | null; source: key
 
 /** Marks LEAD's open recommendations covered by a stronger one as superseded, and frees those no longer covered. */
 export async function applyDedupe(sql: Sql, historian: Historian | null) {
-  const own = await sql<{ id: number; status: string; source: 'sensor' | 'history'; mode_key: string; item_id: string | null; superseded_by: string | null }[]>`
+  const own = await sql<{ id: number; status: string; source: 'sensor' | 'history' | 'calibration'; mode_key: string; item_id: string | null; superseded_by: string | null }[]>`
     select r.id::int, r.status, r.source, r.mode_key, q.item_id::text, r.superseded_by from pdm_recommendations r join equipment q on q.id = r.equipment_id
     where r.status in ('open', 'superseded')`;
   let hist: HistorianRec[] = [];

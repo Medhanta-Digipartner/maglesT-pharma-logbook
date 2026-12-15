@@ -7,6 +7,8 @@ import { EntryForm } from './EntryForm.js';
 import { HistoryCard } from './HistoryCard.js';
 import { VoiceNoteDialog } from '../components/VoiceNote.js';
 import { AdviceDialog } from '../components/AdviceDialog.js';
+import { SnapshotDialog } from '../components/Snapshot.js';
+import { CalibrationPanel } from '../components/Calibration.js';
 import { Fields } from '../fields.js';
 import { Reservations, reservationLine } from '../components/Reservations.js';
 import { RaiseDialog, WorkOrderPage, WorkOrdersTab, type WorkOrder } from './WorkOrders.js';
@@ -116,7 +118,12 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
   const [products, setProducts] = useState<Product[]>([]);
   const [form, setForm] = useState<{ type: string; correcting?: Entry; completing?: Entry; preset?: Record<string, unknown> } | null>(null);
   const [activity, setActivity] = useState('');
-  const [tab, setTab] = useState<'log' | 'history' | 'reservations' | 'workorders' | 'condition'>('log');
+  // D-102: the Maintenance page's calibration outlook opens an item on its Calibration tab (one-time hint).
+  const [tab, setTab] = useState<'log' | 'history' | 'reservations' | 'workorders' | 'condition' | 'calibration'>(() => {
+    const hint = sessionStorage.getItem('lead.openTab');
+    sessionStorage.removeItem('lead.openTab');
+    return hint === 'calibration' ? 'calibration' : 'log';
+  });
   const [woOpen, setWoOpen] = useState<number | null>(null);
   const [wos, setWos] = useState<WorkOrder[]>([]);
   const [raisingFor, setRaisingFor] = useState<Entry | null>(null);
@@ -127,6 +134,7 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
   const [voice, setVoice] = useState<VoiceConfig | undefined>(undefined);
   const [listening, setListening] = useState<number | null>(null);
   const [advising, setAdvising] = useState<number | null>(null);
+  const [snapping, setSnapping] = useState<number | null>(null);
   // D-91: show this item's QR label for printing.
   const [showLabel, setShowLabel] = useState(false);
   useEffect(() => {
@@ -241,7 +249,9 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
         <button className={tab === 'reservations' ? 'on' : ''} onClick={() => setTab('reservations')}>Reservations</button>
         <button className={tab === 'workorders' ? 'on' : ''} onClick={() => { setWoOpen(null); setTab('workorders'); }}>Work orders{woCount(wos)}</button>
         {equipment.kind !== 'area' && <button className={tab === 'condition' ? 'on' : ''} onClick={() => setTab('condition')}>Condition</button>}
+        {equipment.kind !== 'area' && <button className={tab === 'calibration' ? 'on' : ''} onClick={() => setTab('calibration')}>Calibration</button>}
       </div>
+      {tab === 'calibration' && <CalibrationPanel equipmentId={equipment.id} />}
       {tab === 'condition' && <MachineCondition equipment={equipment} me={me} onOpenWorkOrder={(id) => { setWoOpen(id); setTab('workorders'); }} empty />}
       {tab === 'history' && <HistoryCard me={me} equipment={equipment} products={products} />}
       {tab === 'reservations' && <Reservations me={me} equipment={equipment} onChange={load} />}
@@ -303,6 +313,9 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
                 {e.inProgress && e.logbookType === 'change_over' && mayRecord('change_over') && <button onClick={() => void endChangeOver(e)}>End change over</button>}
                 {e.inProgress && e.logbookType === 'maintenance' && mayRecord('maintenance') && (
                   <button onClick={() => setForm({ type: 'maintenance', completing: e })}>Complete repair</button>
+                )}
+                {e.logbookType === 'maintenance' && e.data.kind === 'breakdown' && (
+                  <button onClick={() => setSnapping(e.id)}>📈 Machine readings</button>
                 )}
                 {e.logbookType === 'maintenance' && e.data.kind === 'breakdown' && can(me, 'advice.ask') && inForce.has('breakdown_advice') && (
                   <button onClick={() => setAdvising(e.id)}>💡 Suggest from history</button>
@@ -407,6 +420,7 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
         </SignDialog>
       )}
       {listening !== null && <VoiceNoteDialog id={listening} onClose={() => setListening(null)} />}
+      {snapping !== null && <SnapshotDialog versionId={snapping} code={equipment.code} onClose={() => setSnapping(null)} />}
       {advising !== null && <AdviceDialog versionId={advising} code={equipment.code} onClose={() => setAdvising(null)} />}
       {history && (
         <div className="overlay" role="dialog" aria-modal="true">

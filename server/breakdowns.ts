@@ -25,6 +25,9 @@ export const detailsSchema = z
     lastRequalification: day.nullable().default(null),
     productContactMoc: text(1000),
     sopRefs: text(500),
+    // D-102: the calibration tolerance (largest allowed error, +/-) and its unit; calibration entries copy them.
+    calTolerance: z.number().positive().finite().nullable().default(null),
+    calUnit: text(20),
   })
   .strict();
 export type Details = z.infer<typeof detailsSchema>;
