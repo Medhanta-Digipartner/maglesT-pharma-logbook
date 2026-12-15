@@ -230,7 +230,7 @@ export function WearChart({ w }: { w: NonNullable<Watch['result']>; unit: string
       <text x={L - 6} y={H - B} textAnchor="end" className="tick">{fig(y0)}</text>
       <text x={L} y={H - 6} className="tick">{day(t0)}</text>
       <text x={W - R} y={H - 6} textAnchor="end" className="tick">{day(t1)}</text>
-      {w.threshold != null && <><line x1={L} x2={W - R} y1={y(w.threshold)} y2={y(w.threshold)} className="threshold" /><text x={W - R - 4} y={y(w.threshold) - 4} textAnchor="end" className="tick bad">Threshold {fig(w.threshold)}</text></>}
+      {w.threshold != null && <><line x1={L} x2={W - R} y1={y(w.threshold)} y2={y(w.threshold)} className="threshold" /><text x={W - R - 4} y={y(w.threshold) - 4 < T + 10 ? y(w.threshold) + 13 : y(w.threshold) - 4} textAnchor="end" className="tick bad">Threshold {fig(w.threshold)}</text></>}
       <path d={line(pts)} className="series" />
       {curve.length > 1 && <path d={line(curve)} className="forecast" />}
     </svg>
