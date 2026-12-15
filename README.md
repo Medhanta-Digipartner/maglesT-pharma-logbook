@@ -73,6 +73,11 @@ breakdown suggestion.
 `deviation_note_v1`, `line_check_v1`, `inspection_v1`, `filter_integrity_v1`, `steriliser_cycle_v1` and the Historian's `excursion_v1`,
 `cpv_parameter_v1`, `finding_v1` (`GET /api/dashboard/exceptions`; read only; the same event once, with both sources). Each row is explained in plain words
 (D-107); a batch opens a drawer (`GET /api/dashboard/batches/:number`: its problems, deviations and Logbook entries).
+**ERP maintenance orders (D-108).** With the ERP Connector linked (`ERP_DATABASE_URL`), a machine's Work orders tab lists
+its open orders from the ERP Connector's `report.erp_pm_order_v1` (system `erp` only; matched on master data's `erp_code` on
+`equipment_v1`) and raises the work order from one with everything pulled (`GET /api/workorders/erp`,
+`POST /api/workorders/erp/:order`; source_ref `erp:<order>`, once per order). `work_order_v1` ends with `erp_order`, which the
+Connector confirms in the ERP when the work order is done. Without the link nothing is shown.
 `report.reliability_v1` (D-77) publishes MTBF and MTTR per item per calendar month (plant time, last 24 months), the same
 numbers as the breakdown register: MTBF = in-service hours (minus downtime) / breakdowns, MTTR = downtime hours / breakdowns; a breakdown whose repair is not finished counts once its repair ends (D-95).
 `report.equipment_status_v1` (D-45) publishes each item's status as the Logbook works it out (for TrueBatch Tablets), refreshed

@@ -27,6 +27,8 @@ const schema = z.object({
   QMS_DATABASE_URL: linkUrl,
   // D-96: the Medhanta Historian's database through the platform link (maintenance_recommendation_v1); unset: not read.
   HISTORIAN_DATABASE_URL: linkUrl,
+  // D-108: the ERP Connector's database through the platform link (erp_pm_order_v1: the ERP's maintenance orders); unset: not read.
+  ERP_DATABASE_URL: linkUrl,
   // D-101: the shared analysis worker (the Historian's ML worker image, compose service logbook-ml); unset: LEAD's own
   // machine-data watches are not analysed. EDGE_SHARE: the folder shared with the bundled collector (logbook-edge), where
   // LEAD writes its key; MD_COLLECTOR_NAME its name; MACHINE_DATA_DEMO=1 (demo and test stacks only) lets it run the

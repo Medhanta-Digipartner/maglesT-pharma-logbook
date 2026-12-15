@@ -29,6 +29,8 @@ export interface MasterItem {
   equipmentClass?: string | null;
   // Platform D-24: maintenance, cleaning and requalification parameters, kept once in master data (null: not set).
   care: Care;
+  // D-108: the item's equipment number in the ERP (master data's erp_code; null: not given), to match the ERP's orders.
+  erpCode?: string | null;
 }
 
 export interface Care {
@@ -98,6 +100,8 @@ export function sqlMaster(md: Sql): Master {
     type: ((r.j as Record<string, unknown> | null)?.[kind === 'area' ? 'area' : 'type'] as string | null) ?? null,
     grade: kind === 'area' ? ((r.j as Record<string, unknown> | null)?.grade as string | null) ?? null : null,
     equipmentClass: kind === 'equipment' ? ((r.j as Record<string, unknown> | null)?.equipment_class as string | null) ?? null : null,
+    // Read through the row as JSON, so a master_data without erp_code (before core adds it) still answers (null).
+    erpCode: String((r.j as Record<string, unknown> | null)?.erp_code ?? '').trim() || null,
   });
   return {
     items: () => read(async () => [

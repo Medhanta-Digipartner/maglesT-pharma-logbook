@@ -10,6 +10,7 @@ import { PLANT_TZ } from '../status.js';
 import { csvText, plant, sendCopy, tablesPdf, type PdfTable } from './exports.js';
 import { dayText } from '../dates.js';
 import { HistorianOff, planDescription, remainingText, signalText, type HistorianRec } from '../historian.js';
+import { ErpOff, erpDescription, erpKind, erpNumber, erpOrderOpen, erpOrderRef, type ErpPmOrder } from '../erp.js';
 
 // Engineering work orders (owner decision, 22 Nov 2026). Raised for an item (from a breakdown, a due preventive
 // maintenance or calibration, or by hand), assigned to a person, started, given its work done (text, spare parts, time
@@ -44,6 +45,8 @@ const planBody = z.object({
   targetDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   assignedTo: z.number().int().positive().nullable().optional(),
 });
+// D-108: raising a work order from an ERP maintenance order: the machine (checked against the order), the person and the date.
+const erpBody = planBody.extend({ equipmentId: z.number().int().positive() });
 const workBody = z.object({ workDone: z.string().trim().min(1).max(4000), parts: z.array(part).max(30).default([]), timeMinutes: z.number().int().min(0).max(100000) });
 
 interface Row {
@@ -258,6 +261,73 @@ export function workOrderRoutes(app: FastifyInstance, sql: Sql) {
     }
   });
 
+  // D-108: the item's open ERP maintenance orders (the plant's own ERP, matched on master data's erp_code), each with its
+  // work order if there is one. Without the ERP link: linked false and nothing listed. No ERP equipment number: said so.
+  const SAP_PRIORITY: Record<string, string> = { '1': 'Very high', '2': 'High', '3': 'Medium', '4': 'Low' };
+  const presentErp = (o: ErpPmOrder, wo: { id: number; number: string; status: string } | undefined) => ({
+    ...o, kind: erpKind(o), priorityLabel: o.priority ? SAP_PRIORITY[o.priority] ?? o.priority : null, targetDate: o.plannedEnd ?? o.plannedStart,
+    workOrder: wo ? { id: wo.id, number: wo.number, status: wo.status, statusLabel: WO_STATUS_LABEL[wo.status] } : null,
+  });
+  const refOf = (o: ErpPmOrder) => erpOrderRef(o.orderNumber) ?? '';
+
+  app.get<{ Querystring: { equipmentId?: string } }>('/api/workorders/erp', { preHandler: requirePermission() }, async (req, reply) => {
+    const eqId = parseId(req.query.equipmentId ?? '');
+    if (eqId === null) return invalid(reply);
+    if (!app.erp) return { linked: false, items: [] };
+    const item = await logbookItem(sql, app.master, eqId);
+    if (!item) return reply.code(404).send({ error: 'not_found' });
+    if (!item.erpCode) return { linked: true, erpCode: null, items: [] };
+    try {
+      const orders = await app.erp.openFor([item.erpCode]);
+      const wos = await sourceWos(orders.map(refOf).filter(Boolean));
+      return { linked: true, erpCode: item.erpCode, mayRaise: req.user!.permissions.includes(RAISE),
+        items: orders.map((o) => presentErp(o, wos.get(refOf(o)))) };
+    } catch (e) {
+      if (e instanceof ErpOff) return { linked: true, erpCode: item.erpCode, off: e.message, items: [] };
+      throw e;
+    }
+  });
+
+  // D-108: "Raise work order from this": a work order for the machine with its kind (PM02 or a maintenance plan:
+  // preventive; else other), title, what is to be done and target date (planned end, else start) pulled from the ERP order;
+  // only the person and the date may be changed. One work order per ERP order (source_ref 'erp:<order>'); the ERP
+  // Connector reads it back from work_order_v1 (erp_order) to confirm the order in the ERP when it is done.
+  app.post<{ Params: { order: string } }>('/api/workorders/erp/:order', { preHandler: requirePermission(RAISE) }, async (req, reply) => {
+    const ref = erpOrderRef(req.params.order);
+    const body = erpBody.safeParse(req.body ?? {});
+    if (!ref || !body.success) return invalid(reply);
+    if (!app.erp) return refuse(reply, ['The ERP is not linked.'], 409);
+    const o = await app.erp.one(req.params.order);
+    if (!o) return refuse(reply, ['No such maintenance order in the ERP.'], 404);
+    if (!erpOrderOpen(o.status)) return refuse(reply, [`ERP order ${o.orderNumber} is ${o.status}: only open orders are raised.`]);
+    const item = await logbookItem(sql, app.master, body.data.equipmentId);
+    if (!item) return refuse(reply, ['No such item in the Logbook.'], 404);
+    if (!item.erpCode || erpNumber(item.erpCode) !== erpNumber(o.equipmentNumber)) {
+      return refuse(reply, [`ERP order ${o.orderNumber} is for equipment ${o.equipmentNumber}, not ${item.code}.`]);
+    }
+    if (!item.active) return refuse(reply, [`${item.code} is not active in master data.`]);
+    const list = await people();
+    const assignedTo = body.data.assignedTo ?? null;
+    const assignee = assignedTo === null ? null : list.find((p) => p.id === assignedTo) ?? null;
+    if (assignedTo !== null && !assignee) return refuse(reply, ['Pick a person from the list.'], 400);
+    const user = req.user!;
+    try {
+      const id = await sql.begin(async (tx) => {
+        const [has] = await tx<{ number: string }[]>`select number from work_orders where source_ref = ${ref}`;
+        if (has) throw Object.assign(new Error('x'), { problems: [`ERP order ${o.orderNumber} has work order ${has.number} already.`] });
+        return insert(tx, user, { equipmentId: item.id, kind: erpKind(o), title: (o.description || `ERP order ${o.orderNumber}`).slice(0, 200),
+          description: erpDescription(o).slice(0, 2000), targetDate: body.data.targetDate !== undefined ? body.data.targetDate : o.plannedEnd ?? o.plannedStart,
+          assignee, sourceRef: ref });
+      });
+      return reply.code(201).send({ id, number: (await one(sql, id))!.number });
+    } catch (e) {
+      const p = (e as { problems?: string[] }).problems;
+      if (p) return refuse(reply, p);
+      if ((e as { code?: string }).code === '23505') return refuse(reply, [`ERP order ${o.orderNumber} has a work order already.`]);
+      throw e;
+    }
+  });
+
   // Reassign (or assign) until the work is done.
   app.post<{ Params: { id: string } }>('/api/workorders/:id/assign', { preHandler: requirePermission(RAISE) }, async (req, reply) => {
     const id = parseId(req.params.id);
@@ -377,7 +447,7 @@ export function workOrderRoutes(app: FastifyInstance, sql: Sql) {
       ['Raised', `${plant(r.raised_at)} by ${r.raised_by_name}`], ['Assigned to', r.assigned_to_name ?? 'Nobody yet'],
       ['Target date', day(r.target_date)], ['Started', r.started_at ? plant(r.started_at) : ''],
       ['Done', r.done_at ? `${plant(r.done_at)} by ${r.done_by_name}` : ''], ['Closed', r.closed_at ? `${plant(r.closed_at)} by ${r.closed_by_name}` : ''],
-      ['Time spent', timeLine(r.time_minutes)],
+      ['Time spent', timeLine(r.time_minutes)], ['ERP order', r.source_ref?.startsWith('erp:') ? r.source_ref.slice(4) : ''],
     ].filter(([, v]) => v) as [string, string][];
     const paired: string[][] = [];
     for (let i = 0; i < short.length; i += 2) paired.push([...short[i]!, ...(short[i + 1] ?? ['', ''])]);

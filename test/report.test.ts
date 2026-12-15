@@ -171,8 +171,8 @@ describe('report views (D-28)', () => {
       const rows = await view(v, `${v === 'equipment_v1' ? 'code' : 'equipment_code'} = 'MID-1'`);
       expect(rows.length, v).toBeGreaterThan(0);
       for (const r of rows) {
-        // D-99 added columns after it on entry_v1 (16) and work_order_v1 (6).
-        expect(Object.keys(r).at(-1 - ({ entry_v1: 16, work_order_v1: 6 }[v] ?? 0)), v).toBe('equipment_master_id');
+        // D-99 added columns after it on entry_v1 (16) and work_order_v1 (6); D-108 one more on work_order_v1 (erp_order).
+        expect(Object.keys(r).at(-1 - ({ entry_v1: 16, work_order_v1: 7 }[v] ?? 0)), v).toBe('equipment_master_id');
         expect(r.equipment_master_id, v).toBe(master);
       }
     }

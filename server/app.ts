@@ -30,6 +30,7 @@ import type { AbnormalReader } from './abnormal.js';
 import type { Training } from './training.js';
 import type { Sops } from './sops.js';
 import type { Historian } from './historian.js';
+import type { Erp } from './erp.js';
 import type { MlClient } from './ml.js';
 import { edgeRoutes, type MachineDataOptions } from './machine-data.js';
 import { maintenanceRoutes } from './routes/maintenance.js';
@@ -78,6 +79,8 @@ export interface AppOptions {
   sops?: Sops | null;
   // D-96: the Historian's maintenance recommendations (maintenance_recommendation_v1), planned as work orders; null without its link.
   historian?: Historian | null;
+  // D-108: the ERP's maintenance orders (the ERP Connector's erp_pm_order_v1), raised as work orders; null without its link.
+  erp?: Erp | null;
   // D-105: Home's open exceptions and abnormalities (the TrueBatch products' and the Historian's views); null without any link.
   abnormal?: AbnormalReader | null;
   // D-101: the shared analysis worker (the Historian's ML worker image, ML_URL); null: LEAD's machine-data watches are not analysed.
@@ -108,7 +111,7 @@ const isPagePath = (url: string): boolean => {
   return !/\/\./.test(p) && !/\.[a-z0-9]*[a-z][a-z0-9]*$/i.test(p);
 };
 
-export async function buildApp({ sql, signOn, master, qualification = null, deviations = null, batches = null, trueBatchUses = [], cycles = null, training = null, sops = null, historian = null, abnormal = null, ml = null, machineData = { share: null, collectorName: 'plant-edge', demo: false }, proofKey = randomBytes(32), logger = false, webRoot, cookieSecure = true, speech = null, advisor = null, publicBaseUrl = '', statusCacheMs = 0, simulated = false }: AppOptions): Promise<FastifyInstance> {
+export async function buildApp({ sql, signOn, master, qualification = null, deviations = null, batches = null, trueBatchUses = [], cycles = null, training = null, sops = null, historian = null, erp = null, abnormal = null, ml = null, machineData = { share: null, collectorName: 'plant-edge', demo: false }, proofKey = randomBytes(32), logger = false, webRoot, cookieSecure = true, speech = null, advisor = null, publicBaseUrl = '', statusCacheMs = 0, simulated = false }: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger, trustProxy: true });
   app.decorate('cookieSecure', cookieSecure);
   app.decorate('publicBaseUrl', publicBaseUrl.replace(/\/+$/, ''));
@@ -123,6 +126,7 @@ export async function buildApp({ sql, signOn, master, qualification = null, devi
   app.decorate('training', training);
   app.decorate('sops', sops);
   app.decorate('historian', historian);
+  app.decorate('erp', erp);
   app.decorate('ml', ml);
   app.decorate('machineData', machineData);
   app.decorate('statusContext', (q: Sql | Tx = sql) => statusContext(q, master, qualification, trueBatchUses));
@@ -227,6 +231,7 @@ declare module 'fastify' {
     training: Training | null;
     sops: Sops | null;
     historian: Historian | null;
+    erp: Erp | null;
     abnormal: AbnormalReader | null;
     ml: MlClient | null;
     machineData: MachineDataOptions;

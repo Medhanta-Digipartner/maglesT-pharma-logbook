@@ -126,8 +126,9 @@ describe('work orders (D-86)', () => {
     expect(r.rows![0]).toMatchObject({ entry_id: String(entryId), closed_by_name: 'QA1', closed_by_employee_id: await emp('qa1'),
       released_by_name: 'QA2', released_by_employee_id: await emp('qa2') });
     expect(r.rows![0]!.released_at).toBeInstanceOf(Date);
-    expect(Object.keys(r.rows![0]!).slice(-7)).toEqual(['equipment_master_id', 'entry_id', 'closed_by_name', 'closed_by_employee_id',
-      'released_by_name', 'released_by_employee_id', 'released_at']);
+    expect(Object.keys(r.rows![0]!).slice(-8)).toEqual(['equipment_master_id', 'entry_id', 'closed_by_name', 'closed_by_employee_id',
+      'released_by_name', 'released_by_employee_id', 'released_at', 'erp_order']);
+    expect(r.rows![0]!.erp_order).toBeNull();
     const en = await asReport(t.owner, `select subtype, released_by, released_by_employee_id from ${t.reportSchema}.entry_v1 where entry_id = ${entryId}`);
     expect(en.rows![0]).toMatchObject({ subtype: 'breakdown', released_by: 'QA2', released_by_employee_id: await emp('qa2') });
   });

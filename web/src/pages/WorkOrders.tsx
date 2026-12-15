@@ -198,6 +198,7 @@ export function WorkOrderPage({ me, id, onBack, onOpenItem }: { me: Me; id: numb
           </dd>
           <dt>Target date</dt><dd>{w.targetDate ? plantDay(w.targetDate) : '—'}</dd>
           {w.sourceRef?.startsWith('historian:rec:') && <><dt>From</dt><dd>Historian recommendation {w.sourceRef.slice('historian:rec:'.length)}</dd></>}
+          {w.sourceRef?.startsWith('erp:') && <><dt>From</dt><dd>ERP maintenance order {w.sourceRef.slice('erp:'.length)} (the ERP is told when this work order is done)</dd></>}
           {w.sourceRef?.startsWith('logbook:rec:') && <><dt>From</dt><dd>LEAD maintenance recommendation {w.sourceRef.slice('logbook:rec:'.length)} (advice only)</dd></>}
           {w.entryId !== null && <><dt>Breakdown</dt><dd><button className="link" onClick={() => onOpenItem(w.equipmentId)}>Open the breakdown on the item page</button></dd></>}
           {w.startedAt && <><dt>Started</dt><dd>{plantTime(w.startedAt)}</dd></>}
@@ -280,6 +281,7 @@ export function WorkOrdersTab({ me, equipment, dues, onOpen }: { me: Me; equipme
           <button onClick={() => setRaising({ equipmentId: equipment.id, kind: d.kind === 'pm' ? 'preventive' : 'calibration', title: `${DUE_LABEL[d.kind]} of ${equipment.code}` })}>Raise a work order</button></p>
       ))}
       <HistorianRecs equipment={equipment} onOpen={onOpen} />
+      <ErpOrders equipment={equipment} onOpen={onOpen} />
       {items && <Table items={items.map((w) => ({ ...w, name: equipment.name }))} onOpen={onOpen} showItem={false} />}
       {raising && <RaiseDialog preset={raising} equipment={[equipment]} onCancel={() => setRaising(null)} onDone={(id) => { setRaising(null); onOpen(id); }} />}
     </>
@@ -362,6 +364,99 @@ function PlanDialog({ rec, equipment, onDone, onCancel }: { rec: HistorianRec; e
         <label>Target date<input type="date" value={f.targetDate} onChange={(e) => setF({ ...f, targetDate: e.target.value })} /></label>
         {error && <p className="error" role="alert">{error}</p>}
         <div className="actions"><button type="button" onClick={onCancel}>Cancel</button><button className="primary" type="submit">Plan in LEAD</button></div>
+      </form>
+    </div>
+  );
+}
+
+// D-108 (pull, don't type): the ERP's open maintenance orders for this machine (read only, the plant's ERP through the ERP
+// Connector), matched on master data's ERP equipment number. "Raise work order from this" fills the work order from the
+// order; only the person and the date may be changed. The ERP is told when the work order is done (by the Connector).
+interface ErpOrder {
+  orderNumber: string; orderType: string; equipmentNumber: string; description: string; plannedStart: string | null; plannedEnd: string | null;
+  priority: string | null; priorityLabel: string | null; status: string; notificationNumber: string | null; maintenancePlan: string | null;
+  activityType: string | null; systemLabel: string; simulated: boolean; kind: string; targetDate: string | null;
+  workOrder: { id: number; number: string; status: string; statusLabel: string } | null;
+}
+const KIND_LABEL = Object.fromEntries(KINDS);
+const plannedText = (o: ErpOrder) => {
+  const a = o.plannedStart ? plantDay(o.plannedStart) : '';
+  const b = o.plannedEnd && o.plannedEnd !== o.plannedStart ? plantDay(o.plannedEnd) : '';
+  return a && b ? `${a} to ${b}` : a || b || '—';
+};
+function ErpOrders({ equipment, onOpen }: { equipment: Equipment; onOpen: (id: number) => void }) {
+  const [r, setR] = useState<{ linked: boolean; erpCode?: string | null; off?: string; mayRaise?: boolean; items: ErpOrder[] } | null>(null);
+  const [raising, setRaising] = useState<ErpOrder | null>(null);
+  useEffect(() => { void api<NonNullable<typeof r>>('GET', `/api/workorders/erp?equipmentId=${equipment.id}`).then(setR).catch(() => setR(null)); }, [equipment.id]);
+  if (!r || !r.linked) return null;
+  return (
+    <div className="card">
+      <h2>ERP maintenance orders</h2>
+      {r.off ? <p className="muted">{r.off}</p>
+        : !r.erpCode ? <p className="muted">This machine has no ERP equipment number in master data, so its ERP orders cannot be shown.</p>
+        : !r.items.length ? <p className="muted">No open maintenance orders in the ERP for this machine (ERP equipment {r.erpCode}).</p> : (
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Order</th><th>Type</th><th>Description</th><th>Planned</th><th>Priority</th><th>ERP status</th><th>Work order</th></tr></thead>
+            <tbody>
+              {r.items.map((x) => (
+                <tr key={x.orderNumber}>
+                  <td><strong>{x.orderNumber}</strong>{x.notificationNumber && <><br /><span className="muted">Notification {x.notificationNumber}</span></>}</td>
+                  <td>{x.orderType}<br /><span className="muted">{KIND_LABEL[x.kind]}</span></td>
+                  <td>{x.description}{x.maintenancePlan && <><br /><span className="muted">Plan {x.maintenancePlan}</span></>}</td>
+                  <td>{plannedText(x)}</td>
+                  <td>{x.priorityLabel ?? '—'}</td>
+                  <td>{x.status}</td>
+                  <td>{x.workOrder ? <button className="link" onClick={() => onOpen(x.workOrder!.id)}>{x.workOrder.number}</button>
+                    : r.mayRaise ? <button className="primary" onClick={() => setRaising(x)}>Raise work order from this</button> : <span className="muted">No work order</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {raising && <ErpRaiseDialog order={raising} equipment={equipment} onCancel={() => setRaising(null)} onDone={(id) => { setRaising(null); onOpen(id); }} />}
+    </div>
+  );
+}
+
+function ErpRaiseDialog({ order, equipment, onDone, onCancel }: { order: ErpOrder; equipment: Equipment; onDone: (id: number) => void; onCancel: () => void }) {
+  const [people, setPeople] = useState<Person[]>([]);
+  const [f, setF] = useState({ targetDate: order.targetDate ?? '', assignedTo: '' });
+  const [error, setError] = useState('');
+  useEffect(() => { void api<Person[]>('GET', '/api/workorders/people').then(setPeople).catch(() => setPeople([])); }, []);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError('');
+    try {
+      const r = await api<{ id: number }>('POST', `/api/workorders/erp/${encodeURIComponent(order.orderNumber)}`,
+        { equipmentId: equipment.id, targetDate: f.targetDate || null, assignedTo: f.assignedTo ? Number(f.assignedTo) : null });
+      onDone(r.id);
+    } catch (err) { setError(problemsOf(err)); }
+  };
+  return (
+    <div className="overlay" role="dialog" aria-modal="true">
+      <form className="card dialog" onSubmit={submit}>
+        <h2>Raise a work order from the ERP</h2>
+        <dl className="details">
+          <dt>Item</dt><dd>{equipment.code} · {equipment.name}</dd>
+          <dt>Kind</dt><dd>{KIND_LABEL[order.kind]}</dd>
+          <dt>Title</dt><dd>{order.description || `ERP order ${order.orderNumber}`}</dd>
+          <dt>ERP order</dt><dd>{order.orderNumber} ({order.orderType}{order.activityType ? `, ${order.activityType}` : ''}) · {order.systemLabel}</dd>
+          <dt>Planned in the ERP</dt><dd>{plannedText(order)}</dd>
+          {order.maintenancePlan && <><dt>Maintenance plan</dt><dd>{order.maintenancePlan}</dd></>}
+          {order.notificationNumber && <><dt>Notification</dt><dd>{order.notificationNumber}</dd></>}
+        </dl>
+        <label>Assigned to
+          <select value={f.assignedTo} onChange={(e) => setF({ ...f, assignedTo: e.target.value })}>
+            <option value="">Nobody yet</option>
+            {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </label>
+        <label>Target date<input type="date" value={f.targetDate} onChange={(e) => setF({ ...f, targetDate: e.target.value })} /></label>
+        <p className="muted">When this work order is done, the ERP is told through the ERP Connector.</p>
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="actions"><button type="button" onClick={onCancel}>Cancel</button><button className="primary" type="submit">Raise work order</button></div>
       </form>
     </div>
   );

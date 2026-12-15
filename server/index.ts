@@ -15,6 +15,7 @@ import { TRUEBATCH_PROVIDERS, trueBatchUrlKey } from './truebatch-providers.js';
 import { sqlTraining } from './training.js';
 import { sqlSops } from './sops.js';
 import { sqlHistorian } from './historian.js';
+import { sqlErp } from './erp.js';
 import { abnormalReader } from './abnormal.js';
 import { httpMlClient } from './ml.js';
 import { schedulePdm } from './pdm-jobs.js';
@@ -45,6 +46,8 @@ const rec = config.RECRUITMENT_DATABASE_URL ? connect(config.RECRUITMENT_DATABAS
 const qms = config.QMS_DATABASE_URL ? connect(config.QMS_DATABASE_URL) : null;
 // D-96: the Historian's maintenance recommendations; without the link none are shown.
 const hist = config.HISTORIAN_DATABASE_URL ? connect(config.HISTORIAN_DATABASE_URL) : null;
+// D-108: the ERP's maintenance orders (the ERP Connector's view); without the link none are shown.
+const erp = config.ERP_DATABASE_URL ? connect(config.ERP_DATABASE_URL) : null;
 // D-45: batches from TrueBatch; D-61: and from every linked TrueBatch product (packing: packing_batch_v1). D-46: TrueBatch's
 // machine and room uses count in the status as Logbook uses do; D-47, D-52, D-54: every other TrueBatch product's too.
 // D-75: the products are those of TRUEBATCH_PROVIDERS whose link is on (its URL is set).
@@ -61,7 +64,7 @@ const cycles = tiLink ? sqlCycles(tiLink.q, 'report', tiLink.provider.name) : nu
 const trueBatchUses = lims ? [...tbUses, sqlLabUses(lims)] : tbUses;
 const master = sqlMaster(md);
 const qualification = qual ? sqlQualification(qual) : null;
-const app = await buildApp({ sql, signOn, proofKey, master, qualification, deviations: dv ? sqlDeviations(dv) : null, batches, trueBatchUses, cycles, training: rec ? sqlTraining(rec) : null, sops: qms ? sqlSops(qms) : null, historian: hist ? sqlHistorian(hist) : null,
+const app = await buildApp({ sql, signOn, proofKey, master, qualification, deviations: dv ? sqlDeviations(dv) : null, batches, trueBatchUses, cycles, training: rec ? sqlTraining(rec) : null, sops: qms ? sqlSops(qms) : null, historian: hist ? sqlHistorian(hist) : null, erp: erp ? sqlErp(erp) : null,
   abnormal: abnormalReader(tbLinks.map((l) => ({ name: l.provider.name, q: l.q })), hist),
   ml: config.ML_URL ? httpMlClient(config.ML_URL) : null,
   machineData: { share: config.EDGE_SHARE ?? null, collectorName: config.MD_COLLECTOR_NAME, demo: config.MACHINE_DATA_DEMO === '1' }, logger: true, cookieSecure: config.COOKIE_SECURE, speech, advisor, publicBaseUrl: publicBaseUrl(config), statusCacheMs: 15_000,
@@ -89,6 +92,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     await rec?.end();
     await qms?.end();
     await hist?.end();
+    await erp?.end();
     process.exit(0);
   });
 }
