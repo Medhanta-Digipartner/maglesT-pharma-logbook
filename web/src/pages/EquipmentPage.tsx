@@ -86,7 +86,7 @@ export function EquipmentPage({ me, openId }: { me: Me; openId?: number }) {
       <LogbookFilter items={active} value={selection} onChange={setSelection} />
       <input className="search" placeholder="Search by ID, name or location" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Search by ID, name or location" />
       <div className="row between">
-        <p className="muted">{shown.length} of {active.length} logbooks{chosen.length !== active.length && shown.length !== chosen.length ? ` (${chosen.length} in the selection)` : ''}</p>
+        <p className="muted">{shown.length} of {active.length} logbooks{chosen.length !== active.length ? ` (${chosen.length} in the selection)` : ''}</p>
         {shown.length > 0 && <button className="button" onClick={() => setLabels(shown)}>Print QR labels ({shown.length})</button>}
       </div>
       {labels && <QrLabelDialog items={labels.map((i) => ({ code: i.code, name: i.name, qrUrl: i.qrUrl }))} onClose={() => setLabels(null)} />}

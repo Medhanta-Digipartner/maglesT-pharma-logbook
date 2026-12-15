@@ -79,7 +79,7 @@ test('LB-06: raise, assign, start, record the work, mark done and close a work o
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   // Plant Logbook check 15 Dec 2026: on a phone the list stacks as cards, each cell under its column's heading.
   await expect(page.locator('thead').first()).toBeHidden();
-  await expect(page.locator('tr', { hasText: 'Quarterly service' }).locator('td[data-label="Number"]')).toBeVisible();
+  await expect(page.locator('tr', { hasText: 'Quarterly service' }).locator('td[data-label="What"]')).toBeVisible();
   await page.locator('tr', { hasText: 'Quarterly service' }).click();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.setViewportSize({ width: 1280, height: 800 });
