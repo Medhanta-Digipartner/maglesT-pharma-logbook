@@ -128,20 +128,18 @@ export async function ingest(sql: Sql, collectorId: number | null, rows: SampleR
 }
 
 /** Works out the 10-minute means of marked buckets (good-quality numbers only), at most `limit` buckets per call. */
-export async function rollup(sql: Sql, limit = 20000): Promise<number> {
+export async function rollup(sql: Sql, limit = 5000): Promise<number> {
   return sql.begin(async (tx) => {
     const todo = await tx<{ tag_id: number; bucket: Date }[]>`select tag_id::int, bucket from md_rollup_dirty order by bucket limit ${limit} for update skip locked`;
     if (!todo.length) return 0;
     const tags = todo.map((d) => d.tag_id);
     const buckets = todo.map((d) => d.bucket.toISOString());
     await tx`
-      with d as (select * from unnest(${tags}::bigint[], ${buckets}::timestamptz[]) as d(tag_id, bucket)),
-      agg as (
-        select d.tag_id, d.bucket, count(s.value)::int as n, avg(s.value) as avg, min(s.value) as min, max(s.value) as max
-        from d left join md_samples s on s.tag_id = d.tag_id and s.ts >= d.bucket and s.ts < d.bucket + interval '10 minutes' and s.quality = 0 and s.value is not null
-        group by d.tag_id, d.bucket
-      )
-      insert into md_rollup_10m (tag_id, bucket, n, avg, min, max) select tag_id, bucket, n, avg, min, max from agg
+      with d as (select * from unnest(${tags}::bigint[], ${buckets}::timestamptz[]) as d(tag_id, bucket))
+      insert into md_rollup_10m (tag_id, bucket, n, avg, min, max)
+      select d.tag_id, d.bucket, a.n, a.avg, a.min, a.max from d cross join lateral (   -- one index range per bucket
+        select count(s.value)::int as n, avg(s.value) as avg, min(s.value) as min, max(s.value) as max from md_samples s
+        where s.tag_id = d.tag_id and s.ts >= d.bucket and s.ts < d.bucket + interval '10 minutes' and s.quality = 0 and s.value is not null) a
       on conflict (tag_id, bucket) do update set n = excluded.n, avg = excluded.avg, min = excluded.min, max = excluded.max`;
     await tx`delete from md_rollup_dirty d using unnest(${tags}::bigint[], ${buckets}::timestamptz[]) as x(tag_id, bucket)
       where d.tag_id = x.tag_id and d.bucket = x.bucket`;

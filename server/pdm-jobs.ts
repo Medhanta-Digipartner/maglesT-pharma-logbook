@@ -33,7 +33,7 @@ export function schedulePdm(app: FastifyInstance, sql: Sql, log: Log): () => voi
   void ensureCollector(sql, app.machineData, machineDataMode(app))
     .then((id) => { if (id) log(`machine data: bundled collector ${app.machineData.collectorName} ready`); })
     .catch((e: Error) => log(`machine data: collector key not written: ${e.message}`));
-  const roll = guard('rollup', async () => { while ((await rollup(sql)) >= 20000) { /* catch up after a back-fill */ } });
+  const roll = guard('rollup', async () => { while ((await rollup(sql)) >= 5000) { /* catch up after a back-fill */ } });
   const thin = guard('retention', () => retention(sql));
   const watch = guard('wear watches', async () => { await runWatches(app, sql, log); await app.pdmRefresh(); });
   timers.push(setInterval(roll, 60_000), setInterval(thin, 3600_000), setInterval(watch, 600_000));
