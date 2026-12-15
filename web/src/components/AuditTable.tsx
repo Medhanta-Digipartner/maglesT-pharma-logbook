@@ -15,7 +15,7 @@ export interface AuditRow {
   subject: { code?: string; name?: string; logbookType?: string; entryId?: number; username?: string; version?: number } | null;
 }
 
-const SITE_SETTING: Record<string, string> = { voice_notes: 'Voice notes', breakdown_advice: 'Breakdown suggestions' };
+const SITE_SETTING: Record<string, string> = { voice_notes: 'Voice notes', breakdown_advice: 'Breakdown suggestions', predictive_maintenance: 'Predictive maintenance' };
 const signed = (a: string) => a.startsWith('signed.');
 
 // Stored for the record (database, CSV and PDF copies), not shown on screen.

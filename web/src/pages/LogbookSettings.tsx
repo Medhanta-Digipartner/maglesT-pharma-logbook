@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, ApiError, can, LEAK_UNITS, localInputValue, fromLocalInput, plantTime, type LogbookTypeInfo, type Me, type Settings, type SettingsVersion, type TrainingSkills, VOICE_LANGUAGE_LABEL } from '../api.js';
 
 // D-71: the site settings that are not a logbook take no training.
-const SITE_SETTINGS = ['voice_notes', 'breakdown_advice'];
+const SITE_SETTINGS = ['voice_notes', 'breakdown_advice', 'predictive_maintenance'];
 const skillName = (s: { code: string; title: string }) => (s.title && s.title !== s.code ? `${s.title} (${s.code})` : s.code);
 import { SignDialog } from '../components/SignDialog.js';
 import { SopPicker } from '../components/SopPicker.js';
@@ -181,6 +181,9 @@ function SettingsEditor({ type, draftId, onClose }: { type: LogbookTypeInfo; dra
         )}
         {type.key === 'breakdown_advice' && (
           <p className="muted">D-27: when switched on, the text of related past breakdowns (machines, failures, repairs and parts, no people's names) is sent to Google Gemini, which suggests causes, checks and parts. Advice only: it is never part of an entry. Needs the supplier assessment.</p>
+        )}
+        {type.key === 'predictive_maintenance' && (
+          <p className="muted">D-101: when switched on, LEAD makes maintenance recommendations from its own data: wear watches on live machine data (when the Historian is not linked) and repeat failures in the breakdown history. Advice only: they never change an item's status, a due date or a maintenance interval; a person plans each one as a work order or dismisses it. With the Historian linked its recommendations are shown either way.</p>
         )}
         {type.key === 'pressure_reading' && (
           <label>Non-critical pressure points (one per line: name; CCS reference; min Pa; max Pa)<textarea value={points} onChange={(e) => setPoints(e.target.value)} /></label>

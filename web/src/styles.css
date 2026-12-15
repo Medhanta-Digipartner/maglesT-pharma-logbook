@@ -656,3 +656,30 @@ table.register td:last-child, table.register th:last-child { padding-right: 16px
   .qr-label .qr-img.placeholder { display: none; }
 }
 @page { size: A4; margin: 10mm; }
+
+/* D-101: predictive maintenance (Maintenance page, machine condition). */
+.pdm-notes p { margin: 0; }
+.pdm-list { display: grid; gap: 0; }
+.pdm-card { gap: 8px; }
+.pdm-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pdm-head h2 { flex: 1 1 260px; font-size: 1.08rem; }
+.pdm-details { display: grid; grid-template-columns: 9rem 1fr; gap: 6px 14px; margin: 0; }
+.pdm-details dt { color: var(--muted); font-weight: 600; }
+.pdm-details dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.pdm-details ul.plain, .pdm-notes ul.plain { margin: 0; padding-left: 1.1rem; }
+.pdm-watch { border-top: 1px solid var(--line); padding-top: 10px; }
+.pdm-watch h3 { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; }
+.pdm-watch p { margin: 4px 0; }
+.wear-chart { width: 100%; max-width: 760px; height: auto; background: var(--card); }
+.wear-chart .axis { stroke: var(--line-strong); stroke-width: 1; }
+.wear-chart .tick { font-size: 11px; fill: var(--muted); }
+.wear-chart .tick.bad { fill: var(--bad); }
+.wear-chart .series { fill: none; stroke: var(--info); stroke-width: 1.6; }
+.wear-chart .forecast { fill: none; stroke: var(--brand); stroke-width: 1.6; stroke-dasharray: 5 4; }
+.wear-chart .threshold { stroke: var(--bad); stroke-width: 1.2; stroke-dasharray: 3 3; }
+.browse-list { max-height: 40vh; overflow-y: auto; }
+button.link.inline { padding: 0; min-height: 0; font-weight: inherit; }
+@media (max-width: 600px) {
+  .pdm-details { grid-template-columns: 1fr; gap: 2px; }
+  .pdm-details dt { margin-top: 6px; }
+}

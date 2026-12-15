@@ -63,6 +63,37 @@ export const timeLine = (m: number | null) => (m === null ? '' : m < 60 ? `${m} 
 const doneContent = (r: Row) => ({ number: r.number, equipmentId: r.equipment_id, title: r.title, workDone: r.work_done, parts: r.parts, timeMinutes: r.time_minutes });
 const closeContent = (r: Row) => ({ ...doneContent(r), doneBy: r.done_by_name, doneAt: r.done_at?.toISOString() ?? null });
 
+// Numbers a new work order (WO-yy-nnnn) and writes it with its audit line.
+export const insertWorkOrder = async (tx: Tx, user: SessionUser, b: { equipmentId: number; kind: string; title: string; description: string; entryId?: number | null;
+  targetDate?: string | null; assignee: { id: number; name: string } | null; sourceRef?: string | null }) => {
+  const { assignee } = b;
+  await tx`select pg_advisory_xact_lock(7301)`;
+  const [yn] = await tx<{ year: number; n: number }[]>`
+    select y::int as year, (coalesce((select max(seq) from work_orders where year = y), 0) + 1)::int as n
+    from (select extract(year from now() at time zone ${PLANT_TZ})::int as y) t`;
+  const { year, n } = yn!;
+  const number = `WO-${String(year % 100).padStart(2, '0')}-${String(n).padStart(4, '0')}`;
+  const [row] = await tx<{ id: number }[]>`
+    insert into work_orders (year, seq, number, equipment_id, kind, title, description, entry_id, assigned_to, assigned_to_name, target_date, raised_by, raised_by_name, source_ref)
+    values (${year}, ${n}, ${number}, ${b.equipmentId}, ${b.kind}, ${b.title}, ${b.description}, ${b.entryId ?? null}, ${assignee?.id ?? null}, ${assignee?.name ?? null},
+      ${b.targetDate ?? null}, ${user.id}, ${user.fullName}, ${b.sourceRef ?? null}) returning id::int`;
+  await audit(tx, { actorId: user.id, action: 'workorder.raised', objectType: 'work_order', objectId: row!.id,
+    new: { number, title: b.title, ...(assignee ? { assignedTo: assignee.name } : {}), ...(b.sourceRef ? { sourceRef: b.sourceRef } : {}) } });
+  return row!.id;
+};
+
+// The people who can be given a work order: LB-15 (fix round 3 Dec 2026) the active people of this Logbook who hold
+// logbook.workorder.do, as core gave it at their last sign-on (or in a session now), not everyone who ever signed on.
+// R10-3 (fix round 4 Dec 2026): admin accounts are left out too (see adminAccount).
+export const workOrderPeople = async (sql: Sql) =>
+  (await sql<{ id: number; name: string; now: string[]; last: string[] }[]>`select u.id::int, u.full_name as name,
+      coalesce((select array_agg(distinct p) from sessions s, unnest(s.permissions) p where s.user_id = u.id), '{}') as now,
+      coalesce((select case when jsonb_typeof(a.new_value->'permissions') = 'array' then array(select jsonb_array_elements_text(a.new_value->'permissions')) end
+        from audit_log a where a.object_type = 'user' and a.object_id = u.id::text and a.action = 'login' order by a.at desc, a.id desc limit 1), '{}') as last
+    from users u where u.active order by u.full_name`)
+    .filter((u) => (u.now.includes(DO) || u.last.includes(DO)) && !adminAccount([...u.now, ...u.last]))
+    .map(({ id, name }) => ({ id, name }));
+
 export function workOrderRoutes(app: FastifyInstance, sql: Sql) {
   const refuse = (reply: FastifyReply, problems: string[], code = 409) => reply.code(code).send({ error: 'check_failed', problems });
   const invalid = (reply: FastifyReply, what = 'Some information is missing or not valid.') => reply.code(400).send({ error: 'invalid_request', problems: [what] });
@@ -84,36 +115,8 @@ export function workOrderRoutes(app: FastifyInstance, sql: Sql) {
     return (id: number) => eq.get(id) ?? '';
   };
 
-  // Numbers a new work order (WO-yy-nnnn) and writes it with its audit line.
-  const insert = async (tx: Tx, user: SessionUser, b: { equipmentId: number; kind: string; title: string; description: string; entryId?: number | null;
-    targetDate?: string | null; assignee: { id: number; name: string } | null; sourceRef?: string | null }) => {
-    const { assignee } = b;
-    await tx`select pg_advisory_xact_lock(7301)`;
-    const [yn] = await tx<{ year: number; n: number }[]>`
-      select y::int as year, (coalesce((select max(seq) from work_orders where year = y), 0) + 1)::int as n
-      from (select extract(year from now() at time zone ${PLANT_TZ})::int as y) t`;
-    const { year, n } = yn!;
-    const number = `WO-${String(year % 100).padStart(2, '0')}-${String(n).padStart(4, '0')}`;
-    const [row] = await tx<{ id: number }[]>`
-      insert into work_orders (year, seq, number, equipment_id, kind, title, description, entry_id, assigned_to, assigned_to_name, target_date, raised_by, raised_by_name, source_ref)
-      values (${year}, ${n}, ${number}, ${b.equipmentId}, ${b.kind}, ${b.title}, ${b.description}, ${b.entryId ?? null}, ${assignee?.id ?? null}, ${assignee?.name ?? null},
-        ${b.targetDate ?? null}, ${user.id}, ${user.fullName}, ${b.sourceRef ?? null}) returning id::int`;
-    await audit(tx, { actorId: user.id, action: 'workorder.raised', objectType: 'work_order', objectId: row!.id,
-      new: { number, title: b.title, ...(assignee ? { assignedTo: assignee.name } : {}), ...(b.sourceRef ? { sourceRef: b.sourceRef } : {}) } });
-    return row!.id;
-  };
-
-  // The people who can be given a work order: LB-15 (fix round 3 Dec 2026) the active people of this Logbook who hold
-  // logbook.workorder.do, as core gave it at their last sign-on (or in a session now), not everyone who ever signed on.
-  // R10-3 (fix round 4 Dec 2026): admin accounts are left out too (see adminAccount).
-  const people = async () =>
-    (await sql<{ id: number; name: string; now: string[]; last: string[] }[]>`select u.id::int, u.full_name as name,
-        coalesce((select array_agg(distinct p) from sessions s, unnest(s.permissions) p where s.user_id = u.id), '{}') as now,
-        coalesce((select case when jsonb_typeof(a.new_value->'permissions') = 'array' then array(select jsonb_array_elements_text(a.new_value->'permissions')) end
-          from audit_log a where a.object_type = 'user' and a.object_id = u.id::text and a.action = 'login' order by a.at desc, a.id desc limit 1), '{}') as last
-      from users u where u.active order by u.full_name`)
-      .filter((u) => (u.now.includes(DO) || u.last.includes(DO)) && !adminAccount([...u.now, ...u.last]))
-      .map(({ id, name }) => ({ id, name }));
+  const insert = insertWorkOrder;
+  const people = () => workOrderPeople(sql);
   app.get('/api/workorders/people', { preHandler: requirePermission() }, people);
 
   app.get<{ Querystring: { status?: string; equipmentId?: string; overdue?: string } }>('/api/workorders', { preHandler: requirePermission() }, async (req, reply) => {

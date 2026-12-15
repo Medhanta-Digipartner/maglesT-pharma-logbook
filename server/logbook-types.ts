@@ -77,6 +77,8 @@ export const LOGBOOK_TYPES: LogbookType[] = [
   { key: 'voice_notes', label: 'Voice notes (site setting)', appliesTo: [], sterile: false, alwaysVerified: false },
   // A site setting: lets a language model suggest from breakdown history (D-27).
   { key: 'breakdown_advice', label: 'Breakdown suggestions from history (site setting)', appliesTo: [], sterile: false, alwaysVerified: false },
+  // D-101: a site setting: LEAD's own maintenance recommendations (machine-data wear watches, repeat failures). Advice only.
+  { key: 'predictive_maintenance', label: 'Predictive maintenance (site setting)', appliesTo: [], sterile: false, alwaysVerified: false },
 ];
 
 export const typeByKey = (key: string) => LOGBOOK_TYPES.find((t) => t.key === key);

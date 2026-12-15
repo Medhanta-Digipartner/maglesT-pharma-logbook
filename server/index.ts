@@ -15,6 +15,8 @@ import { TRUEBATCH_PROVIDERS, trueBatchUrlKey } from './truebatch-providers.js';
 import { sqlTraining } from './training.js';
 import { sqlSops } from './sops.js';
 import { sqlHistorian } from './historian.js';
+import { httpMlClient } from './ml.js';
+import { schedulePdm } from './pdm-jobs.js';
 
 const config = loadConfig();
 const sql = connect(config.DATABASE_URL, { role: config.DB_APP_ROLE });
@@ -58,18 +60,23 @@ const cycles = tiLink ? sqlCycles(tiLink.q, 'report', tiLink.provider.name) : nu
 const trueBatchUses = lims ? [...tbUses, sqlLabUses(lims)] : tbUses;
 const master = sqlMaster(md);
 const qualification = qual ? sqlQualification(qual) : null;
-const app = await buildApp({ sql, signOn, proofKey, master, qualification, deviations: dv ? sqlDeviations(dv) : null, batches, trueBatchUses, cycles, training: rec ? sqlTraining(rec) : null, sops: qms ? sqlSops(qms) : null, historian: hist ? sqlHistorian(hist) : null, logger: true, cookieSecure: config.COOKIE_SECURE, speech, advisor, publicBaseUrl: publicBaseUrl(config), statusCacheMs: 15_000,
+const app = await buildApp({ sql, signOn, proofKey, master, qualification, deviations: dv ? sqlDeviations(dv) : null, batches, trueBatchUses, cycles, training: rec ? sqlTraining(rec) : null, sops: qms ? sqlSops(qms) : null, historian: hist ? sqlHistorian(hist) : null,
+  ml: config.ML_URL ? httpMlClient(config.ML_URL) : null,
+  machineData: { share: config.EDGE_SHARE ?? null, collectorName: config.MD_COLLECTOR_NAME, demo: config.MACHINE_DATA_DEMO === '1' }, logger: true, cookieSecure: config.COOKIE_SECURE, speech, advisor, publicBaseUrl: publicBaseUrl(config), statusCacheMs: 15_000,
   simulated: process.env.MEDHANTA_SIMULATED === '1' });
 
 await app.listen({ port: config.PORT, host: config.HOST });
 const stopIntegrity = scheduleIntegrityCheck(sql, (msg) => app.log.info(msg));
 // D-37: missed limits are recorded for Deviations every minute.
 const stopOverdue = scheduleOverdue(sql, master, qualification, (msg) => app.log.info(msg), 60_000, trueBatchUses);
+// D-101: predictive maintenance (machine-data means, wear watches, recommendation list).
+const stopPdm = schedulePdm(app, sql, (msg) => app.log.info(msg));
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, async () => {
     stopIntegrity();
     stopOverdue();
+    stopPdm();
     await app.close();
     await sql.end();
     await md.end();

@@ -29,6 +29,9 @@ import type { SterileCycles } from './cycles.js';
 import type { Training } from './training.js';
 import type { Sops } from './sops.js';
 import type { Historian } from './historian.js';
+import type { MlClient } from './ml.js';
+import { edgeRoutes, type MachineDataOptions } from './machine-data.js';
+import { maintenanceRoutes } from './routes/maintenance.js';
 import { trainingRoutes } from './routes/training.js';
 import { batchRoutes } from './routes/batches.js';
 import { reservationRoutes } from './routes/reservations.js';
@@ -73,6 +76,10 @@ export interface AppOptions {
   sops?: Sops | null;
   // D-96: the Historian's maintenance recommendations (maintenance_recommendation_v1), planned as work orders; null without its link.
   historian?: Historian | null;
+  // D-101: the shared analysis worker (the Historian's ML worker image, ML_URL); null: LEAD's machine-data watches are not analysed.
+  ml?: MlClient | null;
+  // D-101: LEAD's own machine data (the bundled collector's share folder and name); used only while the Historian is not linked.
+  machineData?: MachineDataOptions;
   logger?: boolean;
   webRoot?: string;
   // Secure flag on the session cookie; off only for plain-HTTP development.
@@ -97,7 +104,7 @@ const isPagePath = (url: string): boolean => {
   return !/\/\./.test(p) && !/\.[a-z0-9]*[a-z][a-z0-9]*$/i.test(p);
 };
 
-export async function buildApp({ sql, signOn, master, qualification = null, deviations = null, batches = null, trueBatchUses = [], cycles = null, training = null, sops = null, historian = null, proofKey = randomBytes(32), logger = false, webRoot, cookieSecure = true, speech = null, advisor = null, publicBaseUrl = '', statusCacheMs = 0, simulated = false }: AppOptions): Promise<FastifyInstance> {
+export async function buildApp({ sql, signOn, master, qualification = null, deviations = null, batches = null, trueBatchUses = [], cycles = null, training = null, sops = null, historian = null, ml = null, machineData = { share: null, collectorName: 'plant-edge', demo: false }, proofKey = randomBytes(32), logger = false, webRoot, cookieSecure = true, speech = null, advisor = null, publicBaseUrl = '', statusCacheMs = 0, simulated = false }: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger, trustProxy: true });
   app.decorate('cookieSecure', cookieSecure);
   app.decorate('publicBaseUrl', publicBaseUrl.replace(/\/+$/, ''));
@@ -111,6 +118,8 @@ export async function buildApp({ sql, signOn, master, qualification = null, devi
   app.decorate('training', training);
   app.decorate('sops', sops);
   app.decorate('historian', historian);
+  app.decorate('ml', ml);
+  app.decorate('machineData', machineData);
   app.decorate('statusContext', (q: Sql | Tx = sql) => statusContext(q, master, qualification, trueBatchUses));
   // LB-18: one working-out of all statuses serves the requests that arrive while it runs, and is reused for
   // statusCacheMs unless something was written in the Logbook since (a write bumps `written`). Entries are always
@@ -179,6 +188,8 @@ export async function buildApp({ sql, signOn, master, qualification = null, devi
   batchRoutes(app, sql);
   reservationRoutes(app, sql);
   workOrderRoutes(app, sql);
+  edgeRoutes(app, sql, machineData);
+  maintenanceRoutes(app, sql);
   dashboardRoutes(app, sql);
   trainingRoutes(app, sql);
   pickListRoutes(app, sql);
@@ -210,6 +221,8 @@ declare module 'fastify' {
     training: Training | null;
     sops: Sops | null;
     historian: Historian | null;
+    ml: MlClient | null;
+    machineData: MachineDataOptions;
     // What every status needs from master data and the Qualification product (platform D-24).
     statusContext: (q?: Sql | Tx) => Promise<StatusContext>;
     // LB-18: every item's status for display (Home, Logbooks), shared by concurrent requests and briefly reused.

@@ -55,6 +55,12 @@ join on the id instead of the code; null for an item without a master id (a Logb
 `entry_v1` also gives each entry's coded `subtype`, `result`, `check_point`, the area-cleaning agent / sporicidal / lot, and who
 performed, verified and released it (names, core employee ids, times); `work_order_v1` gives its breakdown entry, who closed it
 and the QA return to use (D-99).
+`report.maintenance_recommendation_v1` (D-101) publishes LEAD's predictive-maintenance recommendations with the Historian's
+column names (plus `equipment_code`, `source` sensor / history, `rule`, `confidence`, `work_order_number`, `superseded_by`).
+**Predictive maintenance (D-101).** `ML_URL` (the Historian's ML worker image) and `EDGE_SHARE` (folder shared with the
+Historian's collector image) switch on LEAD's own machine data when no Historian is linked; the platform runs both as
+`logbook-ml` and `logbook-edge`. `MD_COLLECTOR_NAME` (default plant-edge), `MACHINE_DATA_DEMO=1` (the collector's simulated
+machines). Recommendations need the approved site setting "Predictive maintenance"; they are advice only.
 `report.reliability_v1` (D-77) publishes MTBF and MTTR per item per calendar month (plant time, last 24 months), the same
 numbers as the breakdown register: MTBF = in-service hours (minus downtime) / breakdowns, MTTR = downtime hours / breakdowns; a breakdown whose repair is not finished counts once its repair ends (D-95).
 `report.equipment_status_v1` (D-45) publishes each item's status as the Logbook works it out (for TrueBatch Tablets), refreshed

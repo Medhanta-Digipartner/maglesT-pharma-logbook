@@ -159,6 +159,19 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   'workorder.work_recorded': 'Work done recorded',
   'workorder.done': 'Work order marked done',
   'workorder.closed': 'Work order closed',
+  'maintenance.recommended': 'Maintenance recommended (LEAD)',
+  'maintenance.planned': 'Recommendation planned as a work order',
+  'maintenance.dismissed': 'Recommendation dismissed',
+  'maintenance.done': 'Recommendation done (work order closed)',
+  'maintenance.resolved': 'Recommendation resolved by itself',
+  'maintenance.superseded': 'Recommendation covered by a stronger one',
+  'maintenance.reopened': 'Recommendation open again',
+  'machine_data.connection_added': 'Machine connection added',
+  'machine_data.connection_changed': 'Machine connection changed',
+  'machine_data.tags_added': 'Machine tags picked',
+  'machine_data.tag_changed': 'Machine tag changed',
+  'wear_watch.created': 'Wear watch set up',
+  'wear_watch.retired': 'Wear watch retired',
 };
 export const auditActionText = (a: string) =>
   AUDIT_ACTION_LABEL[a] ?? (a.startsWith('signed.') ? `Signed: ${MEANING_LABEL[a.slice(7)] ?? a.slice(7)}` : a.replaceAll(/[._]/g, ' ').replace(/^\w/, (c) => c.toUpperCase()));

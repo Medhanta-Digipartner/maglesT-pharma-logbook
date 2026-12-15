@@ -33,6 +33,8 @@ export const PERMISSIONS = {
   'logbook.workorder.raise': 'Raise and assign engineering work orders',
   'logbook.workorder.do': 'Do engineering work orders: start, record the work, mark Done (e-signature)',
   'logbook.workorder.close': 'Close engineering work orders (second person, e-signature)',
+  // D-101 (owner, 15 Dec 2026): predictive maintenance; per employee in the platform permission register, given to no old role.
+  'logbook.maintenance.decide': 'Predictive maintenance: plan recommendations as work orders, dismiss them, set up and approve wear watches (e-signature)',
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
 const CODES = Object.keys(PERMISSIONS) as Permission[];

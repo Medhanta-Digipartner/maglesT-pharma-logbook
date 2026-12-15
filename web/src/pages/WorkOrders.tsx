@@ -198,6 +198,7 @@ export function WorkOrderPage({ me, id, onBack, onOpenItem }: { me: Me; id: numb
           </dd>
           <dt>Target date</dt><dd>{w.targetDate ? plantDay(w.targetDate) : '—'}</dd>
           {w.sourceRef?.startsWith('historian:rec:') && <><dt>From</dt><dd>Historian recommendation {w.sourceRef.slice('historian:rec:'.length)}</dd></>}
+          {w.sourceRef?.startsWith('logbook:rec:') && <><dt>From</dt><dd>LEAD maintenance recommendation {w.sourceRef.slice('logbook:rec:'.length)} (advice only)</dd></>}
           {w.entryId !== null && <><dt>Breakdown</dt><dd><button className="link" onClick={() => onOpenItem(w.equipmentId)}>Open the breakdown on the item page</button></dd></>}
           {w.startedAt && <><dt>Started</dt><dd>{plantTime(w.startedAt)}</dd></>}
           {w.status !== 'in_progress' && w.workDone && <><dt>Work done</dt><dd>{w.workDone}</dd><dt>Spare parts used</dt><dd>{w.partsText || 'None'}</dd><dt>Time spent</dt><dd>{w.timeText}</dd></>}

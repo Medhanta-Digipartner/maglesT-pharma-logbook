@@ -10,6 +10,7 @@ import { AdviceDialog } from '../components/AdviceDialog.js';
 import { Fields } from '../fields.js';
 import { Reservations, reservationLine } from '../components/Reservations.js';
 import { RaiseDialog, WorkOrderPage, WorkOrdersTab, type WorkOrder } from './WorkOrders.js';
+import { MachineCondition } from './Maintenance.js';
 import { inSelection, LogbookFilter, rememberSelection, rememberedSelection } from '../components/LogbookFilter.js';
 import { QrLabelDialog } from '../components/QrLabel.js';
 import type { Selection } from '../../../shared/taxonomy.js';
@@ -115,7 +116,7 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
   const [products, setProducts] = useState<Product[]>([]);
   const [form, setForm] = useState<{ type: string; correcting?: Entry; completing?: Entry; preset?: Record<string, unknown> } | null>(null);
   const [activity, setActivity] = useState('');
-  const [tab, setTab] = useState<'log' | 'history' | 'reservations' | 'workorders'>('log');
+  const [tab, setTab] = useState<'log' | 'history' | 'reservations' | 'workorders' | 'condition'>('log');
   const [woOpen, setWoOpen] = useState<number | null>(null);
   const [wos, setWos] = useState<WorkOrder[]>([]);
   const [raisingFor, setRaisingFor] = useState<Entry | null>(null);
@@ -239,7 +240,9 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
         <button className={tab === 'history' ? 'on' : ''} onClick={() => setTab('history')}>History card</button>
         <button className={tab === 'reservations' ? 'on' : ''} onClick={() => setTab('reservations')}>Reservations</button>
         <button className={tab === 'workorders' ? 'on' : ''} onClick={() => { setWoOpen(null); setTab('workorders'); }}>Work orders{woCount(wos)}</button>
+        {equipment.kind !== 'area' && <button className={tab === 'condition' ? 'on' : ''} onClick={() => setTab('condition')}>Condition</button>}
       </div>
+      {tab === 'condition' && <MachineCondition equipment={equipment} me={me} onOpenWorkOrder={(id) => { setWoOpen(id); setTab('workorders'); }} empty />}
       {tab === 'history' && <HistoryCard me={me} equipment={equipment} products={products} />}
       {tab === 'reservations' && <Reservations me={me} equipment={equipment} onChange={load} />}
       {tab === 'workorders' && (woOpen !== null

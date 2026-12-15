@@ -15,6 +15,7 @@ export interface HistorianRec {
   sourceRef: string;
   equipmentId: string;           // master-data item id
   failureMode: string;
+  failureModeKey: string | null;  // the Historian's failure-mode key (D-101: dedupe with LEAD's own)
   action: string;
   checks: string;
   effect: string;
@@ -53,12 +54,12 @@ const day = (v: unknown) => (v === null || v === undefined ? null : String(v));
 export function sqlHistorian(q: Sql, schema = 'report'): Historian {
   const view = q(`${schema}.maintenance_recommendation_v1`);
   const read = async <T>(f: () => Promise<T>) => { try { return await f(); } catch (e) { if (isCut(e)) throw new HistorianOff(); throw e; } };
-  const cols = q`recommendation_id, source_ref, equipment_id::text, failure_mode, action, checks, effect, priority, status, due_date::text,
+  const cols = q`recommendation_id, source_ref, equipment_id::text, failure_mode, failure_mode_key, action, checks, effect, priority, status, due_date::text,
     planned_for::text, assignee, signal, signal_value, signal_baseline, signal_threshold, progress_pct, remaining_days, remaining_days_low,
     remaining_days_high, repair_hours, machine_url, created_at`;
   const map = (r: Record<string, unknown>): HistorianRec => ({
     recommendationId: Number(r.recommendation_id), sourceRef: String(r.source_ref ?? `historian:rec:${r.recommendation_id}`), equipmentId: String(r.equipment_id),
-    failureMode: String(r.failure_mode ?? ''), action: String(r.action ?? ''), checks: String(r.checks ?? ''), effect: String(r.effect ?? ''),
+    failureMode: String(r.failure_mode ?? ''), failureModeKey: (r.failure_mode_key as string | null) || null, action: String(r.action ?? ''), checks: String(r.checks ?? ''), effect: String(r.effect ?? ''),
     priority: String(r.priority), status: String(r.status), dueDate: String(r.due_date), plannedFor: day(r.planned_for),
     assignee: (r.assignee as string | null) || null, signal: (r.signal as string | null) || null, signalValue: num(r.signal_value),
     signalBaseline: num(r.signal_baseline), signalThreshold: num(r.signal_threshold), progressPct: num(r.progress_pct), remainingDays: num(r.remaining_days),

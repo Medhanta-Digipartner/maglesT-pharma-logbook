@@ -7,11 +7,12 @@ import { LogbookSettings } from './pages/LogbookSettings.js';
 import { EquipmentPage } from './pages/EquipmentPage.js';
 import { Breakdowns } from './pages/Breakdowns.js';
 import { WorkOrders } from './pages/WorkOrders.js';
+import { Maintenance } from './pages/Maintenance.js';
 import { setServerTime } from './clock.js';
 import { onSessionEnd, remember, returnAfterSignIn } from './session.js';
 
-type Page = 'home' | 'masterdata' | 'settings' | 'equipment' | 'breakdowns' | 'workorders';
-const PAGES: Page[] = ['home', 'masterdata', 'settings', 'equipment', 'breakdowns', 'workorders'];
+type Page = 'home' | 'masterdata' | 'settings' | 'equipment' | 'breakdowns' | 'workorders' | 'maintenance';
+const PAGES: Page[] = ['home', 'masterdata', 'settings', 'equipment', 'breakdowns', 'workorders', 'maintenance'];
 // P-12: the page a session ended on is kept in the hash (#page=…), so signing in comes back to it.
 const hashPage = () => PAGES.find((p) => p === /(?:^#|&)page=(\w+)/.exec(window.location.hash)?.[1]);
 
@@ -25,6 +26,8 @@ export function App() {
   // Plant Logbook check 15 Dec 2026: "Logbooks" in the menu always goes back to the list, also from an item opened
   // from that list (its own state, so clearing openId alone changed nothing): each click starts the page afresh.
   const [listVisit, setListVisit] = useState(0);
+  // D-101: a work order opened from the Maintenance page.
+  const [woId, setWoId] = useState<number | undefined>(undefined);
   // P-12: an API call answered 401: the sign-in screen shows, saying the session ended (only if a signed-in screen showed).
   const [ended, setEnded] = useState(false);
   const shown = useRef<{ me: Me | null | undefined; page: Page }>({ me: undefined, page });
@@ -110,7 +113,8 @@ export function App() {
           <button className={page === 'home' ? 'tab on' : 'tab'} onClick={() => setPage('home')}>Home</button>
           <button className={page === 'equipment' ? 'tab on' : 'tab'} onClick={() => { setOpenId(undefined); setListVisit((n) => n + 1); setPage('equipment'); }}>Logbooks</button>
           <button className={page === 'breakdowns' ? 'tab on' : 'tab'} onClick={() => setPage('breakdowns')}>Breakdowns</button>
-          <button className={page === 'workorders' ? 'tab on' : 'tab'} onClick={() => setPage('workorders')}>Work orders</button>
+          <button className={page === 'workorders' ? 'tab on' : 'tab'} onClick={() => { setWoId(undefined); setPage('workorders'); }}>Work orders</button>
+          <button className={page === 'maintenance' ? 'tab on' : 'tab'} onClick={() => setPage('maintenance')}>Maintenance</button>
           <button className={page === 'masterdata' ? 'tab on' : 'tab'} onClick={() => setPage('masterdata')}>Master data</button>
           {(can(me, 'settings.draft') || can(me, 'settings.approve')) && (
             <button className={page === 'settings' ? 'tab on' : 'tab'} onClick={() => setPage('settings')}>Logbook settings</button>
@@ -128,7 +132,8 @@ export function App() {
         {page === 'home' && <Home me={me} onOpen={(id) => { setOpenId(id); setPage('equipment'); }} />}
         {page === 'equipment' && <EquipmentPage key={listVisit} me={me} openId={openId} />}
         {page === 'breakdowns' && <Breakdowns onOpen={(id) => { setOpenId(id); setPage('equipment'); }} />}
-        {page === 'workorders' && <WorkOrders me={me} onOpenItem={(id) => { setOpenId(id); setPage('equipment'); }} />}
+        {page === 'workorders' && <WorkOrders key={woId ?? 0} me={me} openId={woId} onOpenItem={(id) => { setOpenId(id); setPage('equipment'); }} />}
+        {page === 'maintenance' && <Maintenance me={me} onOpenItem={(id) => { setOpenId(id); setPage('equipment'); }} onOpenWorkOrder={(id) => { setWoId(id); setPage('workorders'); }} />}
         {page === 'masterdata' && <MasterData me={me} />}
         {page === 'settings' && <LogbookSettings me={me} />}
       </main>

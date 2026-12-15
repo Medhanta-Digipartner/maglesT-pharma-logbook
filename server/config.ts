@@ -27,6 +27,14 @@ const schema = z.object({
   QMS_DATABASE_URL: linkUrl,
   // D-96: the Medhanta Historian's database through the platform link (maintenance_recommendation_v1); unset: not read.
   HISTORIAN_DATABASE_URL: linkUrl,
+  // D-101: the shared analysis worker (the Historian's ML worker image, compose service logbook-ml); unset: LEAD's own
+  // machine-data watches are not analysed. EDGE_SHARE: the folder shared with the bundled collector (logbook-edge), where
+  // LEAD writes its key; MD_COLLECTOR_NAME its name; MACHINE_DATA_DEMO=1 (demo and test stacks only) lets it run the
+  // Historian's simulated plant and back-fill its history. All unused while the Historian is linked.
+  ML_URL: linkUrl,
+  EDGE_SHARE: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(1).optional()),
+  MD_COLLECTOR_NAME: z.string().regex(/^[A-Za-z0-9._-]{2,40}$/).default('plant-edge'),
+  MACHINE_DATA_DEMO: z.enum(['0', '1']).default('0'),
   RECRUITMENT_DATABASE_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional()),
   // Sign-on through Medhanta core (D-29), written by the platform's apply.
   OIDC_ISSUER: z.string().url(),
