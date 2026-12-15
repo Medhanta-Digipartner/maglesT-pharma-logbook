@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Exceptions, OVERDUE_PAGE, type Overdue } from '../components/Exceptions.js';
-import { api, useOf, daysLeft, DEADLINE_LABEL, plantDay, plantTime, timeLeft, timeText, TYPE_LABEL, type Due, type Entry, type Equipment, type EquipmentStatus, type Me } from '../api.js';
+import { api, nDays, useOf, daysLeft, DEADLINE_LABEL, plantDay, plantTime, timeLeft, timeText, TYPE_LABEL, type Due, type Entry, type Equipment, type EquipmentStatus, type Me } from '../api.js';
 import { serverNow } from '../clock.js';
 
 // Owner 2026-11-13 (D-41): the home dashboard.
@@ -282,7 +282,7 @@ function OnTime({ c }: { c: Compliance | null }) {
   const color = (p: number | null) => (p === null ? C.grey : p >= 95 ? C.ready : p >= 85 ? C.due : C.over);
   return (
     <section className="dash-panel" aria-label="On-time completion">
-      <div className="panel-head"><h2>On-time logbook completion</h2><span className="muted">scheduled activities done before their deadline, last {c.days} days</span></div>
+      <div className="panel-head"><h2>On-time logbook completion</h2><span className="muted">scheduled activities done before their deadline, last {nDays(c.days)}</span></div>
       <div className="ontime">
         <div className="ontime-big"><Gauge value={c.percent} color={color(c.percent)} /><small>{c.onTime} of {c.total} on time</small></div>
         <div className="ontime-rows">
@@ -314,15 +314,23 @@ function PendingList({ rows, onOpen, empty }: { rows: Pending[]; onOpen: (id: nu
     </div>
   );
 }
-function Review({ d, onOpen }: { d: PendingData | null; onOpen: (id: number) => void }) {
+function Review({ d, onOpen, exceptions, onExceptions }: { d: PendingData | null; onOpen: (id: number) => void; exceptions: number; onExceptions: () => void }) {
   if (!d) return null;
   return (
     <>
       <div className="two-col">
         <section className="dash-panel" aria-label="Waiting for me">
           <div className="panel-head"><h2>Waiting for me</h2><span className="pill">{d.forMe.length}</span></div>
-          <p className="muted small">Entries to verify, breakdowns to release, settings to approve. <span className="legend-dot" /> normal · <span className="legend-dot late" /> getting late (over {d.lateAfterHours} h)</p>
-          <PendingList rows={d.forMe} onOpen={onOpen} empty="Nothing waiting for you." />
+          <p className="muted small">Entries to verify, breakdowns to release, settings to approve{exceptions > 0 && ', missed limits to decide'}.{d.forMe.length > 0 && <> <span className="legend-dot" /> normal · <span className="legend-dot late" /> getting late (over {d.lateAfterHours} h)</>}</p>
+          {/* Plant Logbook check 15 Dec 2026: a person who decides exceptions sees the waiting missed limits here too. */}
+          {exceptions > 0 && (
+            <button className="pending-row late exceptions-row" onClick={onExceptions}>
+              <span className="age-dot late" aria-hidden="true" />
+              <span className="pending-what"><strong>{exceptions} missed {exceptions === 1 ? 'limit' : 'limits'}</strong> waiting for your decision<small>Close each with a reason and e-signature, or send it to DIVE (Compliance tab)</small></span>
+              <span className="pending-age">Open<small>Compliance tab</small></span>
+            </button>
+          )}
+          {(exceptions === 0 || d.forMe.length > 0) && <PendingList rows={d.forMe} onOpen={onOpen} empty="Nothing waiting for you." />}
         </section>
         <section className="dash-panel" aria-label="My entries waiting for review">
           <div className="panel-head"><h2>My entries waiting for review</h2><span className="pill">{d.mine.length}</span></div>
@@ -393,11 +401,12 @@ export function Home({ me, onOpen }: { me: Me; onOpen: (equipmentId: number) => 
   const nInUse = inUseItems.length;
   const useEntry = (i: Item) => (i.st.inUse?.entryId ? open.find((e) => e.id === i.st.inUse!.entryId) : undefined)
     ?? inProgress.find((e) => e.equipmentId === i.eq.id && e.logbookType === 'equipment_use');
-  const hour = serverNow().getHours();
+  // Plant time (IST), not the browser's zone: a browser elsewhere still greets by the plant's clock.
+  const hour = Number(serverNow().toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hourCycle: 'h23' }));
   const pct = compliance?.percent;
   const tabs: { key: Tab; title: string; value: string; sub: string; tone: string; loading?: boolean }[] = [
     { key: 'compliance', title: 'Compliance', value: pct === null || pct === undefined ? '—' : `${pct}%`, sub: 'on-time logbook completion', loading: compliance === null && !updated, tone: pct === null || pct === undefined ? '' : pct >= 95 ? 'ok' : pct >= 85 ? 'warn' : 'bad' },
-    { key: 'review', title: 'Workflow', value: String(pending ? pending.forMe.length : '—'), sub: `pending review and approval${pending?.others ? ` · ${pending.total} in all` : ''}`, loading: pending === null && !updated, tone: pending?.forMe.some((p) => p.late) ? 'warn' : 'info' },
+    { key: 'review', title: 'Workflow', value: String(pending ? pending.forMe.length + (raised?.mayDecide ? raised.waiting : 0) : '—'), sub: `waiting for me${pending?.others ? ` · ${pending.total} pending in the plant` : ''}`, loading: pending === null && !updated, tone: pending?.forMe.some((p) => p.late) || (raised?.mayDecide && raised.waiting > 0) ? 'warn' : 'info' },
   ];
 
   return (
@@ -446,7 +455,7 @@ export function Home({ me, onOpen }: { me: Me; onOpen: (equipmentId: number) => 
                   const by = [repair?.enteredBy, use && (other ? `in ${use.source}` : entry?.enteredBy)].filter(Boolean).join(' · ');
                   return (
                     <tr key={i.eq.id} className="clickable" onClick={() => onOpen(i.eq.id)}>
-                      <td><strong>{i.eq.code}</strong></td><td>{what}</td><td>{since ? plantTime(since) : ''}</td><td>{by}</td>
+                      <td className="nowrap"><strong>{i.eq.code}</strong></td><td>{what}</td><td>{since ? plantTime(since) : ''}</td><td>{by}</td>
                     </tr>);
                 })}</tbody>
               </table>
@@ -454,7 +463,7 @@ export function Home({ me, onOpen }: { me: Me; onOpen: (equipmentId: number) => 
           </section>
         </>
       )}
-      {tab === 'review' && <Review d={pending} onOpen={onOpen} />}
+      {tab === 'review' && <Review d={pending} onOpen={onOpen} exceptions={raised?.mayDecide ? raised.waiting : 0} onExceptions={() => setTab('compliance')} />}
     </>
   );
 }

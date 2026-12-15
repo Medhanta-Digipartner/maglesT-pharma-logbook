@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ReasonDialog } from '../components/ReasonDialog.js';
-import { api, ApiError, can, cleaningText, plantDay, QUAL_LABEL, type Candidate, type Equipment, type Me, type Product } from '../api.js';
+import { api, nDays, ApiError, can, cleaningText, plantDay, QUAL_LABEL, type Candidate, type Equipment, type Me, type Product } from '../api.js';
 
 const KIND_LABEL = { equipment: 'Equipment', instrument: 'Instrument', area: 'Area / room' } as const;
 
@@ -64,18 +64,18 @@ function EquipmentList({ isAdmin }: { isAdmin: boolean }) {
       <p className="muted">Name, location, hold times, frequencies and calibration come from Medhanta master data; ask your master-data editor to change them or to retire an item. Only the Logbook settings (sterile, classified room) are this site's.</p>
       {asking && <ReasonDialog title={`Reason for ${asking.what} of ${asking.eq.code}`} onSubmit={doChange} onCancel={() => setAsking(null)} />}
       {error && <p className="error">{error}</p>}
-      <table>
+      <table className="md-table">
         <thead><tr><th>ID</th><th>Name</th><th>Kind</th><th>Location</th><th>Cleaning</th><th>PM</th><th>Calibration</th><th>Requalification</th><th>Logbook settings</th><th>Status</th></tr></thead>
         <tbody>
           {items.map((eq) => (
             <tr key={eq.id}>
-              <td><strong>{eq.code}</strong></td>
+              <td className="nowrap"><strong>{eq.code}</strong></td>
               <td>{eq.name}</td>
               <td>{KIND_LABEL[eq.kind]}</td>
               <td>{eq.location || '—'}</td>
               <td>{cleaningText(eq)}</td>
-              <td>{eq.pmFrequencyDays ? `every ${eq.pmFrequencyDays} days` : '—'}</td>
-              <td>{eq.calibrationFrequencyDays ? `every ${eq.calibrationFrequencyDays} days` : eq.needsCalibration ? 'per certificate' : '—'}</td>
+              <td>{eq.pmFrequencyDays ? `every ${nDays(eq.pmFrequencyDays)}` : '—'}</td>
+              <td>{eq.calibrationFrequencyDays ? `every ${nDays(eq.calibrationFrequencyDays)}` : eq.needsCalibration ? 'per certificate' : '—'}</td>
               <td>{eq.requalificationFrequencyMonths ? `every ${eq.requalificationFrequencyMonths} months` : '—'}</td>
               <td>{flag(eq, 'sterile', 'Sterile')} {flag(eq, 'classified', 'Classified')}</td>
               <td>{eq.active ? 'Active' : 'Retired in master data'}</td>
@@ -141,8 +141,8 @@ function AddItem({ onAdded }: { onAdded: () => Promise<void> }) {
             {row('Location', chosen.location)}
             {row('Make / model / serial', [chosen.make, chosen.model, chosen.serial].filter(Boolean).join(' · '))}
             {row('Cleaning', cleaningText(chosen))}
-            {row('Preventive maintenance', chosen.pmFrequencyDays ? `every ${chosen.pmFrequencyDays} days` : '')}
-            {row('Calibration', chosen.calibrationFrequencyDays ? `every ${chosen.calibrationFrequencyDays} days` : '')}
+            {row('Preventive maintenance', chosen.pmFrequencyDays ? `every ${nDays(chosen.pmFrequencyDays)}` : '')}
+            {row('Calibration', chosen.calibrationFrequencyDays ? `every ${nDays(chosen.calibrationFrequencyDays)}` : '')}
             {row('Requalification', chosen.requalificationFrequencyMonths ? `every ${chosen.requalificationFrequencyMonths} months` : '')}
             {list?.qualificationLinked && row('Qualification', `${QUAL_LABEL[chosen.qualification ?? ''] ?? ''}${chosen.nextReviewDue ? ` · next review ${plantDay(chosen.nextReviewDue)}` : ''}`)}
           </dl>

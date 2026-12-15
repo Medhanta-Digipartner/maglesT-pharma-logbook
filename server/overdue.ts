@@ -1,6 +1,6 @@
 import type { Sql } from './db.js';
 import { audit } from './audit.js';
-import { OVERDUE_LABEL as OVERDUE_WORDS } from './labels.js';
+import { OVERDUE_LABEL as OVERDUE_WORDS, nDays } from './labels.js';
 import { logbookItems, type LogbookItem, type Master } from './master.js';
 import type { Qualification } from './qualification.js';
 import { allStatuses, PLANT_TZ, plantDay, plantTime, statusContext, type EquipmentStatus } from './status.js';
@@ -76,14 +76,14 @@ async function report(sql: Sql, kind: OverdueKind, i: LogbookItem, s: EquipmentS
     case 'pm':
       return {
         title: `Preventive maintenance overdue: ${i.code} (due ${plantDay(due!)})`,
-        description: `${named(i)} has preventive maintenance every ${c.pmFrequencyDays ?? '?'} days. It was due ${plantDay(due!)} and no verified preventive maintenance was recorded by then. ${AUTO}`,
+        description: `${named(i)} has preventive maintenance every ${c.pmFrequencyDays ? nDays(c.pmFrequencyDays) : '? days'}. It was due ${plantDay(due!)} and no verified preventive maintenance was recorded by then. ${AUTO}`,
         immediateAction: `${blocks} its preventive maintenance is recorded and verified. No action recorded yet: this report was made when the preventive maintenance became overdue.`,
         impactNotes: 'Automatic report from the Logbook: QA and engineering to assess the impact (condition of the item, batches made since the due date).',
       };
     case 'calibration':
       return {
         title: `Calibration overdue: ${i.code} (due ${plantDay(due!)})`,
-        description: `${named(i)} needs calibration${c.calibrationFrequencyDays ? ` every ${c.calibrationFrequencyDays} days` : ''}. It was due ${plantDay(due!)} and no passed calibration was recorded by then. ${AUTO}`,
+        description: `${named(i)} needs calibration${c.calibrationFrequencyDays ? ` every ${nDays(c.calibrationFrequencyDays)}` : ''}. It was due ${plantDay(due!)} and no passed calibration was recorded by then. ${AUTO}`,
         immediateAction: `${blocks} a passed calibration is recorded and verified. No action recorded yet: this report was made when the calibration became overdue.`,
         impactNotes: 'Automatic report from the Logbook: QA to assess the impact (results and batches that relied on the instrument after the due date).',
       };

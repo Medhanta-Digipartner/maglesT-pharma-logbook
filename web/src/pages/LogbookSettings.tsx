@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, ApiError, can, LEAK_UNITS, localInputValue, plantTime, type LogbookTypeInfo, type Me, type Settings, type SettingsVersion, type TrainingSkills, VOICE_LANGUAGE_LABEL } from '../api.js';
+import { api, ApiError, can, LEAK_UNITS, localInputValue, fromLocalInput, plantTime, type LogbookTypeInfo, type Me, type Settings, type SettingsVersion, type TrainingSkills, VOICE_LANGUAGE_LABEL } from '../api.js';
 
 // D-71: the site settings that are not a logbook take no training.
 const SITE_SETTINGS = ['voice_notes', 'breakdown_advice'];
@@ -55,7 +55,7 @@ export function LogbookSettings({ me }: { me: Me }) {
                 {current.settings.sopRef && ` · SOP ${current.settings.sopRef}`} · approved by {current.approvedBy}, {plantTime(current.approvedAt)}
               </p>
             ) : (
-              <p className="muted">No approved settings yet: this logbook type cannot be used.</p>
+              <p className="muted">{SITE_SETTINGS.includes(t.key) ? 'Not switched on: no approved setting yet.' : 'No approved settings yet: this logbook type cannot be used.'}</p>
             )}
             {t.versions.filter((v) => v.status !== 'in force').map((v) => (
               <p key={v.id}>
@@ -138,7 +138,7 @@ function SettingsEditor({ type, draftId, onClose }: { type: LogbookTypeInfo; dra
       checklist: checklist.split('\n').map((l) => l.trim()).filter(Boolean),
       pressurePoints,
     };
-    const effectiveFrom = new Date(effective).toISOString();
+    const effectiveFrom = fromLocalInput(effective).toISOString();
     try {
       if (draftId) {
         const reason = draftReason.trim();

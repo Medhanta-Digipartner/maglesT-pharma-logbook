@@ -22,6 +22,9 @@ export function App() {
   // A reload keeps the page: the Logbooks filter lives in the URL hash (#logbooks=…), so that hash opens Logbooks.
   const [page, setPage] = useState<Page>(() => (scanned !== undefined || /(?:^#|&)logbooks=/.test(window.location.hash) ? 'equipment' : hashPage() ?? 'home'));
   const [openId, setOpenId] = useState<number | undefined>(scanned);
+  // Plant Logbook check 15 Dec 2026: "Logbooks" in the menu always goes back to the list, also from an item opened
+  // from that list (its own state, so clearing openId alone changed nothing): each click starts the page afresh.
+  const [listVisit, setListVisit] = useState(0);
   // P-12: an API call answered 401: the sign-in screen shows, saying the session ended (only if a signed-in screen showed).
   const [ended, setEnded] = useState(false);
   const shown = useRef<{ me: Me | null | undefined; page: Page }>({ me: undefined, page });
@@ -105,7 +108,7 @@ export function App() {
           onClick={(e) => { if ((e.target as HTMLElement).closest('nav button')) setMenuOpen(false); }}>
         <nav>
           <button className={page === 'home' ? 'tab on' : 'tab'} onClick={() => setPage('home')}>Home</button>
-          <button className={page === 'equipment' ? 'tab on' : 'tab'} onClick={() => { setOpenId(undefined); setPage('equipment'); }}>Logbooks</button>
+          <button className={page === 'equipment' ? 'tab on' : 'tab'} onClick={() => { setOpenId(undefined); setListVisit((n) => n + 1); setPage('equipment'); }}>Logbooks</button>
           <button className={page === 'breakdowns' ? 'tab on' : 'tab'} onClick={() => setPage('breakdowns')}>Breakdowns</button>
           <button className={page === 'workorders' ? 'tab on' : 'tab'} onClick={() => setPage('workorders')}>Work orders</button>
           <button className={page === 'masterdata' ? 'tab on' : 'tab'} onClick={() => setPage('masterdata')}>Master data</button>
@@ -123,7 +126,7 @@ export function App() {
       <PendingBanner onOpen={(id) => { setOpenId(id); setPage('equipment'); }} />
       <main className="page">
         {page === 'home' && <Home me={me} onOpen={(id) => { setOpenId(id); setPage('equipment'); }} />}
-        {page === 'equipment' && <EquipmentPage me={me} openId={openId} />}
+        {page === 'equipment' && <EquipmentPage key={listVisit} me={me} openId={openId} />}
         {page === 'breakdowns' && <Breakdowns onOpen={(id) => { setOpenId(id); setPage('equipment'); }} />}
         {page === 'workorders' && <WorkOrders me={me} onOpenItem={(id) => { setOpenId(id); setPage('equipment'); }} />}
         {page === 'masterdata' && <MasterData me={me} />}

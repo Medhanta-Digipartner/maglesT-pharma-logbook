@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { api, ApiError, pickable, LEAK_UNITS, refusalLines, getSignProof, joinParts, plantDay, FAILURE_CATEGORIES, localInputValue, PERFORMER_SIGNS, TYPE_LABEL, VOICE_LANGUAGE_LABEL, type Entry, type Equipment, type Me, type Part, type BatchChoice, type Product, type Settings, type VoiceConfig, type VoiceDraft } from '../api.js';
+import { api, nDays, ApiError, pickable, LEAK_UNITS, refusalLines, getSignProof, joinParts, plantDay, FAILURE_CATEGORIES, localInputValue, fromLocalInput, PERFORMER_SIGNS, TYPE_LABEL, VOICE_LANGUAGE_LABEL, type Entry, type Equipment, type Me, type Part, type BatchChoice, type Product, type Settings, type VoiceConfig, type VoiceDraft } from '../api.js';
 import { TrainingLine } from '../components/TrainingLine.js';
 import type { WorkOrder } from './WorkOrders.js';
 import { VoiceButton } from '../components/VoiceNote.js';
@@ -82,7 +82,7 @@ function sterileTestPayload(data: Data, settings: Settings): Data {
 function maintenancePayload(data: Data, occurredLocal: string, storedOccurred: { local: string; iso: unknown }): Data {
   const out: Data = { ...data, parts: ((data.parts ?? []) as Part[]).map((p) => ({ ...p, quantity: Number(String(p.quantity).replace(',', '.')) })) };
   if (data.kind === 'breakdown' && storedOccurred.iso && occurredLocal === storedOccurred.local) out.occurredAt = storedOccurred.iso;
-  else if (data.kind === 'breakdown' && occurredLocal) out.occurredAt = new Date(occurredLocal).toISOString();
+  else if (data.kind === 'breakdown' && occurredLocal) out.occurredAt = fromLocalInput(occurredLocal).toISOString();
   else delete out.occurredAt;
   for (const k of ['failureCategory', 'doneBy']) if (!out[k]) delete out[k];
   if (out.doneBy !== 'vendor') Object.assign(out, { vendorName: '', serviceReportRef: '' });
@@ -243,14 +243,14 @@ export function EntryForm({
   const checklist = (data.checklist ?? {}) as Record<string, boolean>;
   // D-46: "clean, verify and record why": a cleaning that ends after the dirty hold ran out gives the reason.
   const isCleaning = type === 'equipment_cleaning' || type === 'area_cleaning';
-  const cleaningLate = isCleaning && !correcting && dirtyUntil !== null && new Date(showEnd ? end : start).getTime() > new Date(dirtyUntil).getTime();
+  const cleaningLate = isCleaning && !correcting && dirtyUntil !== null && fromLocalInput(showEnd ? end : start).getTime() > new Date(dirtyUntil).getTime();
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setProblems([]);
     if (correcting && !reason.trim()) return setProblems(['Give the reason for the correction.']);
     const body: Record<string, unknown> = {
-      activityStart: new Date(start).toISOString(),
+      activityStart: fromLocalInput(start).toISOString(),
       // The server decides whether a reading is out of limits.
       data: type === 'maintenance' ? maintenancePayload(data, occurredLocal, storedOccurred) : type === 'pressure_reading'
         ? {
@@ -263,7 +263,7 @@ export function EntryForm({
         : type === 'steriliser_test' ? sterileTestPayload(data, settings) : data,
     };
     // Completing with the end left as offered means "now", to the second, as "End use" does (review S9).
-    if (showEnd) body.activityEnd = completing && end === initialEnd ? serverNow().toISOString() : new Date(end).toISOString();
+    if (showEnd) body.activityEnd = completing && end === initialEnd ? serverNow().toISOString() : fromLocalInput(end).toISOString();
     if (type === 'equipment_use') Object.assign(body, { productId: productId || undefined, batch: batch || undefined });
     if (batchList?.linked && batchTyped && !completing) body.batchTyped = true;
     try {
@@ -406,7 +406,7 @@ export function EntryForm({
         {type === 'calibration' && (
           <>
             <label htmlFor="entry-next-due">Next due<input id="entry-next-due" type="date" value={String(data.nextDue ?? '').slice(0, 10)} onChange={(e) => { setNextDueTouched(true); set('nextDue', e.target.value); }} /></label>
-            {calEvery && !correcting && <p className="muted">Filled from the calibration interval in master data: every {calEvery} days.</p>}
+            {calEvery && !correcting && <p className="muted">Filled from the calibration interval in master data: every {nDays(calEvery)}.</p>}
           </>
         )}
         {type === 'requalification' && <RequalificationFields data={data} setData={setData} equipment={equipment} />}

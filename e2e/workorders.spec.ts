@@ -77,6 +77,9 @@ test('LB-06: raise, assign, start, record the work, mark done and close a work o
   await page.getByRole('button', { name: 'Work orders' }).first().click();
   await expect(page.getByRole('button', { name: 'Menu' })).toHaveAttribute('aria-expanded', 'false');
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  // Plant Logbook check 15 Dec 2026: on a phone the list stacks as cards, each cell under its column's heading.
+  await expect(page.locator('thead').first()).toBeHidden();
+  await expect(page.locator('tr', { hasText: 'Quarterly service' }).locator('td[data-label="Number"]')).toBeVisible();
   await page.locator('tr', { hasText: 'Quarterly service' }).click();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -86,4 +89,7 @@ test('LB-06: raise, assign, start, record the work, mark done and close a work o
   await page.getByRole('button', { name: new RegExp(`^${code} `) }).click();
   await page.getByRole('main').getByRole('button', { name: /^Work orders/ }).click();
   await expect(page.locator('tr', { hasText: 'Quarterly service' })).toContainText('Closed');
+  // Plant Logbook check 15 Dec 2026: "Logbooks" in the menu goes back to the list from an item opened from it.
+  await page.getByRole('button', { name: 'Logbooks' }).click();
+  await expect(page.getByRole('heading', { name: 'Equipment and areas' })).toBeVisible();
 });

@@ -1,9 +1,9 @@
 // D-49: one date format for the server and the pages (no Node APIs in it).
 import { dayText, timeText } from '../../server/dates.js';
-import { FAILURE_CATEGORY_LABEL, MEANING_LABEL, PERFORMER_SIGNS, TYPE_LABEL } from '../../server/labels.js';
+import { FAILURE_CATEGORY_LABEL, MEANING_LABEL, PERFORMER_SIGNS, TYPE_LABEL, nDays } from '../../server/labels.js';
 import { serverNow, serverNowMs } from './clock.js';
 import { sessionEnded } from './session.js';
-export { timeText, FAILURE_CATEGORY_LABEL, MEANING_LABEL, PERFORMER_SIGNS };
+export { timeText, FAILURE_CATEGORY_LABEL, MEANING_LABEL, PERFORMER_SIGNS, nDays };
 
 export class ApiError extends Error {
   constructor(
@@ -211,10 +211,16 @@ export interface LogbookTypeInfo {
 }
 
 
-// Value for a datetime-local input, in the browser's local time.
+// Date-and-time inputs are in plant time (IST, UTC+05:30, no daylight saving), whatever the browser's own zone: the
+// screens show every time as IST, so a browser elsewhere (a visitor, a tablet set to UTC) must not shift the times typed.
+const PLANT_OFFSET_MS = 330 * 60_000;
+/** Value for a datetime-local input, in plant time. */
 export function localInputValue(iso: string | Date = serverNow()): string {
-  const d = new Date(iso);
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+  return new Date(new Date(iso).getTime() + PLANT_OFFSET_MS).toISOString().slice(0, 16);
+}
+/** A datetime-local input's value (plant time) as a Date. */
+export function fromLocalInput(value: string): Date {
+  return new Date(`${value.length === 16 ? `${value}:00` : value}+05:30`);
 }
 
 export interface EntrySignature {

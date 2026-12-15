@@ -1,12 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api, BREAKDOWN_STATUS_LABEL, downtimeText, FAILURE_CATEGORIES, FAILURE_CATEGORY_LABEL, plantTime, type Equipment, type Register } from '../api.js';
-import { serverNow } from '../clock.js';
+import { serverNow, plantDayFromNow } from '../clock.js';
 
-const day = (offset: number) => {
-  const d = serverNow();
-  d.setDate(d.getDate() + offset);
-  return d.toLocaleDateString('en-CA');
-};
+const day = (offset: number) => plantDayFromNow(offset);
 const hours = (h: number | null) => (h === null ? '—' : `${h} h`);
 
 // Site-wide breakdown register (S9, D-25): one row per breakdown, counts, MTTR and MTBF.

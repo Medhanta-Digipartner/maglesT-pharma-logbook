@@ -102,7 +102,7 @@ export function Exceptions({ data, onOpen, onChanged }: { data: Overdue; onOpen:
       <p className="show-more muted">Showing {events.length} of {page.total}.{' '}
         {events.length < page.total && <button disabled={busy} onClick={() => void showMore()}>Show more ({Math.min(OVERDUE_PAGE, page.total - events.length)} of {page.total - events.length} more)</button>}</p>
       {closing && (
-        <SignDialog meaning="closed" what={`Close the missed limit of ${closing.code} here, without a deviation: ${closing.title}`}
+        <SignDialog meaning="closed" what={`Close this missed limit here, without a deviation. ${closing.title}`}
           onCancel={() => setClosing(null)}
           onSign={async ({ proof }) => {
             if (!reason.trim()) throw new Error('Give the reason for closing it here.');

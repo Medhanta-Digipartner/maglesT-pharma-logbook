@@ -197,7 +197,10 @@ function cleaningFits(status: Pick<EquipmentStatus, 'inUse' | 'lastUseEnd'>, sta
 // here. Returns those products, or null when the reason is optional. The screen asks the same rule (S11).
 // D-69: a batch typed by hand is not from the batch records.
 export const endReasonFrom = (app: FastifyInstance, type: string, batch: string | null, data: Record<string, unknown> = {}) =>
-  type === 'equipment_use' && batch && app.batches && !data.batchTyped ? app.batches.source.replaceAll(', ', ' or ') : null;
+  type === 'equipment_use' && batch && app.batches && !data.batchTyped ? recordsWord(app.batches.source) : null;
+// Plant Logbook check 15 Dec 2026: with several batch-record products linked the message named all six ("TrueBatch or
+// TrueBatch Injectables or …"); the use does not keep which one listed its batch, so it says "another product".
+export const recordsWord = (source: string) => (source.includes(', ') ? 'another product' : source);
 
 /**
  * D-69 (owner 17 Nov 2026, G2): with batch records linked, a batch is pulled from the product that lists it, with that

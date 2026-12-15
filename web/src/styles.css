@@ -87,6 +87,7 @@ main.page > h2 { margin: 26px 0 10px; }
 /* Surfaces */
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; display: grid; gap: 12px; margin-bottom: 18px; box-shadow: var(--shadow); }
 .card.row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.card > button { justify-self: start; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .notice { background: var(--warn-soft); border: 1px solid #f3d29b; padding: 12px 14px; border-radius: 10px; }
 .alert { display: flex; justify-content: space-between; gap: 12px; align-items: center; background: var(--bad); color: #fff; padding: 12px 16px; border-radius: var(--radius); margin-bottom: 10px; box-shadow: var(--shadow); }
@@ -279,6 +280,13 @@ table.audit td { font-size: 0.92rem; }
   .who { width: 100%; justify-content: flex-end; }
   table { display: block; overflow-x: auto; }
 }
+/* Master data list (plant Logbook check 15 Dec 2026): ten columns used to spill past the page and break codes; the page
+   widens as for the breakdown register, headings may wrap, the cleaning text gets room. */
+.page:has(table.md-table) { max-width: 1680px; }
+table.md-table { font-size: 0.9rem; }
+table.md-table th, table.md-table td { padding: 10px 10px; }
+table.md-table th { white-space: normal; }
+table.md-table td:nth-child(5) { min-width: 10rem; }
 /* The breakdown register uses the full screen width. */
 .page:has(table.register) { max-width: 1680px; }
 table.register { font-size: 0.8rem; table-layout: auto; width: 100%; }
@@ -360,6 +368,7 @@ table.register td:last-child, table.register th:last-child { padding-right: 16px
 .count.info { background: var(--info-soft); color: var(--info); }
 .all-good { margin: 0; display: flex; gap: 8px; align-items: center; color: var(--ok); font-size: 0.9rem; background: var(--ok-soft); border-radius: 10px; padding: 10px 12px; }
 .dash-panel > .all-good { margin-top: 0; }
+.empty-note { margin: 4px 0 16px; padding: 14px 16px; border: 1px dashed var(--line-strong); border-radius: var(--radius); background: var(--card); color: var(--muted); }
 
 .deadlines { display: grid; gap: 10px; }
 .deadline { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 12px; align-items: start; width: 100%;
@@ -510,6 +519,7 @@ table.register td:last-child, table.register th:last-child { padding-right: 16px
 .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } .two-col .dash-panel { margin-bottom: 0; }
 .two-col + .dash-panel { margin-top: 14px; }
 .pending-list { display: grid; gap: 6px; }
+.exceptions-row { width: 100%; margin-bottom: 6px; text-align: left; }
 .pending-row { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 10px;
   border: 1px solid #cfe9d8; background: #f4fbf6; text-align: left; font: inherit; color: inherit; cursor: pointer; min-height: 0; transition: transform .15s, box-shadow .15s; }
 .pending-row.late { border-color: #f1dfa6; background: #fffbea; }
@@ -620,6 +630,23 @@ table.register td:last-child, table.register th:last-child { padding-right: 16px
 .qr-label .qr-meta { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
 .qr-label .qr-meta strong { font-size: 1.05rem; word-break: break-word; }
 .qr-label .qr-meta span { color: var(--muted); word-break: break-word; }
+/* Stacked tables (plant Logbook check 15 Dec 2026): on a phone a table with a heading row shows each row as a card,
+   each cell under its column's heading (data-label, web/src/stack.ts), so nothing scrolls sideways or breaks mid-code. */
+@media (max-width: 640px) {
+  table:has(> thead):not(.no-stack) { display: block; overflow: visible; }
+  table:has(> thead):not(.no-stack) > thead { display: none; }
+  table:has(> thead):not(.no-stack) > tbody { display: block; }
+  table:has(> thead):not(.no-stack) > tbody > tr { display: block; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  table:has(> thead):not(.no-stack) > tbody > tr:last-child { border-bottom: 0; }
+  table:has(> thead):not(.no-stack) > tbody > tr > td { display: block; position: relative; border-bottom: 0; padding: 5px 12px 5px calc(38% + 12px);
+    min-height: 1.6em; overflow-wrap: anywhere; white-space: normal; }
+  table:has(> thead):not(.no-stack) > tbody > tr > td::before { content: attr(data-label); position: absolute; left: 12px; top: 6px; width: calc(38% - 8px);
+    color: var(--muted); font-size: 0.72rem; font-weight: 650; text-transform: uppercase; letter-spacing: 0.04em; line-height: 1.35; overflow-wrap: anywhere; }
+  table:has(> thead):not(.no-stack) > tbody > tr > td[data-label=""] { padding-left: 12px; }
+  table:has(> thead):not(.no-stack) > tbody > tr > td[data-label=""]::before { content: none; }
+  table:has(> thead):not(.no-stack) > tbody > tr > td:empty { display: none; }
+  table.register td:last-child, table.register th:last-child { padding-right: 12px; }
+}
 @media print {
   /* Print only the labels: hide everything, then show the label sheet at the top of the page. */
   body * { visibility: hidden; }

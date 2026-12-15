@@ -166,3 +166,6 @@ export const auditActionText = (a: string) =>
 // Engineering work orders: kinds and statuses in words.
 export const WO_KIND_LABEL: Record<string, string> = { breakdown: 'Breakdown', preventive: 'Preventive maintenance', calibration: 'Calibration', other: 'Other' };
 export const WO_STATUS_LABEL: Record<string, string> = { open: 'Open', in_progress: 'In progress', done: 'Done', closed: 'Closed' };
+
+/** "1 day", "7 days" (screens, printed copies and texts the server writes). */
+export const nDays = (n: number | string) => `${n} ${Number(n) === 1 ? 'day' : 'days'}`;

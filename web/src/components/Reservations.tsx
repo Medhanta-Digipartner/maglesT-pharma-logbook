@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, can, localInputValue, plantTime, refusalLines, type BatchChoice, type Equipment, type EquipmentStatus, type Me, type Reservation } from '../api.js';
+import { api, can, localInputValue, fromLocalInput, plantTime, refusalLines, type BatchChoice, type Equipment, type EquipmentStatus, type Me, type Reservation } from '../api.js';
 import { BatchSelect } from '../pages/EntryForm.js';
 import { ReasonDialog } from './ReasonDialog.js';
 import { serverNowMs } from '../clock.js';
@@ -81,7 +81,7 @@ function ReserveDialog({ equipment, onDone, onCancel }: { equipment: Equipment; 
     setProblems([]);
     try {
       await api('POST', `/api/equipment/${equipment.id}/reservations`, {
-        from: new Date(from).toISOString(), until: new Date(until).toISOString(), purpose,
+        from: fromLocalInput(from).toISOString(), until: fromLocalInput(until).toISOString(), purpose,
         ...(batch.trim() ? { batch: batch.trim(), batchTyped: Boolean(list?.linked && typed) } : {}),
       });
       onDone();

@@ -1,3 +1,4 @@
+import { nDays } from './labels.js';
 import type { Sql, Tx } from './db.js';
 import { careByLocalId, type Care, type Master } from './master.js';
 import { QualificationOff, type MediaFill, type Qualification, type QualStatus } from './qualification.js';
@@ -649,12 +650,12 @@ export function deriveStatus(f: Facts): EquipmentStatus {
   let duesState: StatusCode | null = null;
   if (c.pmFrequencyDays) {
     const from = f.last_pm_end ?? c.addedAt;
-    const d = dueOf('pm', addDays(plantDate(from), c.pmFrequencyDays), f.today, `every ${c.pmFrequencyDays} days`, plantDate(from));
+    const d = dueOf('pm', addDays(plantDate(from), c.pmFrequencyDays), f.today, `every ${nDays(c.pmFrequencyDays)}`, plantDate(from));
     dues.push(d);
     if (d.overdue) { blockers.push(`Preventive maintenance overdue since ${plantDay(d.due)}: do the PM before use.`); duesState ??= 'pm_overdue'; }
   }
   if (calibrationDue && (c.calibrationFrequencyDays || f.care.needsCalibration)) {
-    dues.push(dueOf('calibration', calibrationDue, f.today, c.calibrationFrequencyDays ? `every ${c.calibrationFrequencyDays} days` : 'per certificate',
+    dues.push(dueOf('calibration', calibrationDue, f.today, c.calibrationFrequencyDays ? `every ${nDays(c.calibrationFrequencyDays)}` : 'per certificate',
       f.last_cal_pass_at ? plantDate(f.last_cal_pass_at) : null));
   }
   // A requalification written in the Logbook gives the due date where the Qualification product has none;

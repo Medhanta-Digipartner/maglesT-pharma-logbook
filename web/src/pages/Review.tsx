@@ -3,7 +3,7 @@ import { api, can, MEANING_LABEL, plantTime, TYPE_LABEL, type Entry, type Equipm
 import { SignDialog } from '../components/SignDialog.js';
 import { AuditTable, type AuditRow } from '../components/AuditTable.js';
 import { Fields } from '../fields.js';
-import { serverNow } from '../clock.js';
+import { serverNow, plantDayFromNow } from '../clock.js';
 
 type PeriodEntry = Entry & { latest: boolean; open: boolean; equipmentCode?: string };
 interface Period {
@@ -14,11 +14,7 @@ interface Period {
   reviews: { id: number; periodFrom: string; periodTo: string; reviewedBy: string; reviewedAt: string; superseded: boolean; valid: boolean }[];
 }
 
-const day = (offset: number) => {
-  const d = serverNow();
-  d.setDate(d.getDate() + offset);
-  return d.toLocaleDateString('en-CA');
-};
+const day = (offset: number) => plantDayFromNow(offset);
 // Periods are whole plant-local days; the server converts them (review S5-3).
 const startOf = (d: string) => new Date(`${d}T00:00:00+05:30`).toISOString();
 const endOf = (d: string) => new Date(new Date(`${d}T00:00:00+05:30`).getTime() + 86_400_000).toISOString();

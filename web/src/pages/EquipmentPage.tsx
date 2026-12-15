@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { api, useOf, UNSIGNED_OLDER, unsignedOlder, cleaningText, daysLeft, joinParts, type Due, can, ApiError, MEANING_LABEL, plantDay, plantTime, sterileLines, mediaFillLine, TYPE_LABEL, VOICE_LANGUAGE_LABEL, type VoiceConfig, type Entry, type Equipment, type EquipmentStatus, type LogbookTypeInfo, type Me, type Product, type Settings } from '../api.js';
+import { api, nDays, useOf, UNSIGNED_OLDER, unsignedOlder, cleaningText, daysLeft, joinParts, type Due, can, ApiError, MEANING_LABEL, plantDay, plantTime, sterileLines, mediaFillLine, TYPE_LABEL, VOICE_LANGUAGE_LABEL, type VoiceConfig, type Entry, type Equipment, type EquipmentStatus, type LogbookTypeInfo, type Me, type Product, type Settings } from '../api.js';
 import { SignDialog } from '../components/SignDialog.js';
 import { ReasonDialog } from '../components/ReasonDialog.js';
 import { StatusChip } from '../components/StatusChip.js';
@@ -86,11 +86,15 @@ export function EquipmentPage({ me, openId }: { me: Me; openId?: number }) {
       <LogbookFilter items={active} value={selection} onChange={setSelection} />
       <input className="search" placeholder="Search by ID, name or location" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Search by ID, name or location" />
       <div className="row between">
-        <p className="muted">{shown.length} of {active.length} logbooks{chosen.length !== active.length ? ` (${chosen.length} in the selection)` : ''}</p>
+        <p className="muted">{shown.length} of {active.length} logbooks{chosen.length !== active.length && shown.length !== chosen.length ? ` (${chosen.length} in the selection)` : ''}</p>
         {shown.length > 0 && <button className="button" onClick={() => setLabels(shown)}>Print QR labels ({shown.length})</button>}
       </div>
       {labels && <QrLabelDialog items={labels.map((i) => ({ code: i.code, name: i.name, qrUrl: i.qrUrl }))} onClose={() => setLabels(null)} />}
       {statuses === null && <p className="muted">Loading status…</p>}
+      {/* Plant Logbook check 15 Dec 2026: an empty result says so (it showed nothing at all). */}
+      {items.length > 0 && shown.length === 0 && (
+        <p className="empty-note">{filter ? `No logbook matches “${filter}”${chosen.length !== active.length ? ' in this selection' : ''}. Check the spelling or clear the search.` : 'No logbook in this selection.'}</p>
+      )}
       <div className="tiles">
         {shown.slice(0, limit).map((i) => (
           <button key={i.id} className={`tile state-${byId.get(i.id)?.state ?? 'loading'}`} onClick={() => setSelected(i.id)}>
@@ -516,8 +520,10 @@ export function UseCheck({ status: s, requalEveryMonths }: { status: EquipmentSt
 
 // LB-12: the item line under the title: room, sterile, classified, cleaning and frequencies joined with " · ".
 export function itemLine(e: Equipment): string {
-  return [e.location, e.sterile ? 'Sterile' : '', e.classified ? 'Classified room' : '', `Cleaning: ${cleaningText(e)}`,
-    e.pmFrequencyDays ? `PM every ${e.pmFrequencyDays} days` : '', e.calibrationFrequencyDays ? `calibration every ${e.calibrationFrequencyDays} days` : '',
+  return [e.location, e.sterile ? 'Sterile' : '', e.classified ? 'Classified room' : '',
+    // No hold times and no schedule (an instrument): no "Cleaning: —" in the line.
+    cleaningText(e) === '—' ? '' : `Cleaning: ${cleaningText(e)}`,
+    e.pmFrequencyDays ? `PM every ${nDays(e.pmFrequencyDays)}` : '', e.calibrationFrequencyDays ? `calibration every ${nDays(e.calibrationFrequencyDays)}` : '',
     e.requalificationFrequencyMonths ? `requalification every ${e.requalificationFrequencyMonths} months` : ''].filter(Boolean).join(' · ');
 }
 
