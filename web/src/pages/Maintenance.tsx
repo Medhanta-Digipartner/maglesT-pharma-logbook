@@ -4,9 +4,8 @@ import { SignDialog } from '../components/SignDialog.js';
 import { CalibrationOverview } from '../components/Calibration.js';
 import { ReasonDialog } from '../components/ReasonDialog.js';
 
-// D-101 (owner 15 Dec 2026): predictive maintenance in LEAD. One list of recommendations (LEAD's machine data, LEAD's
-// logbook history, the Historian), each planned as a work order in one click or dismissed with a reason; the machine-data
-// set-up when LEAD is sold alone; and how the predictions work. Advice only.
+// D-101 (owner 15 Dec 2026): predictive maintenance in LEAD: recommendations (LEAD's machine data, LEAD's logbook history,
+// the Historian), each planned as a work order in one click or dismissed with a reason. Advice only.
 
 export interface Rec {
   ref: string; id: number; source: 'sensor' | 'history' | 'historian'; sourceLabel: string; rule: string; equipmentId: number | null; code: string; name: string; place: string;
@@ -15,104 +14,33 @@ export interface Rec {
   supersededBy: string | null; closedAt: string | null; closedBy: string | null; closeNote: string | null; createdAt: string; machineUrl: string | null;
 }
 interface Mode { key: string; name: string; action: string; checks: string; effect: string; repairHours: number }
-interface ListResponse {
-  enabled: boolean; mode: 'historian' | 'own' | 'off'; historianLinked: boolean; historianOff: string | null; mayDecide: boolean; maySetUp: boolean;
-  items: Rec[]; covered: Rec[]; closed: Rec[]; health: Record<string, number | null>; modes: Mode[];
-}
 interface Person { id: number; name: string }
 const PRIORITY_CHIP: Record<string, string> = { urgent: 'chip-bad', high: 'chip-bad', medium: 'chip-warn', low: 'chip-info' };
 const PRIORITY_WORD: Record<string, string> = { urgent: 'Urgent', high: 'High', medium: 'Medium', low: 'Low' };
 const SOURCE_CHIP: Record<string, string> = { sensor: 'chip-info', history: 'chip-off', historian: 'chip-info' };
-const STATUS_WORD: Record<string, string> = { open: 'Open', planned: 'Planned', done: 'Done', dismissed: 'Dismissed', resolved: 'Resolved by itself', superseded: 'Covered' };
 const problemsOf = (err: unknown) => refusalLines(err, {}).join(' ');
-const refText = (ref: string | null) => (!ref ? '' : ref.startsWith('historian:rec:') ? `Historian recommendation ${ref.slice(14)}` : ref.startsWith('logbook:rec:') ? `LEAD recommendation ${ref.slice(12)}` : ref);
 
-export function Maintenance({ me, onOpenItem, onOpenWorkOrder }: { me: Me; onOpenItem: (id: number) => void; onOpenWorkOrder: (id: number) => void }) {
-  const [tab, setTab] = useState<'recs' | 'cal' | 'data' | 'how'>('recs');
-  const [r, setR] = useState<ListResponse | null>(null);
-  const [error, setError] = useState('');
-  const load = useCallback(() => { void api<ListResponse>('GET', '/api/maintenance').then(setR).catch((e) => setError(problemsOf(e))); }, []);
-  useEffect(load, [load]);
+// Owner 15 Dec 2026 (D-104): no separate predictive-maintenance page. Each machine's own page shows its recommendations,
+// wear trends and live tags ("Predictive maintenance" tab, MachineCondition below); calibration has its own page.
+// The machine-data set-up (LEAD sold alone) is its own menu page for the site engineer.
+export function MachineDataPage({ me }: { me: Me }) {
   return (
     <>
-      <h1>Maintenance</h1>
-      <p className="muted">Predictive maintenance: what to do, by when and why, from machine data and the logbook history. Advice only: it never changes an item's status, a due date or a maintenance interval.</p>
-      <nav className="subtabs" aria-label="Maintenance">
-        <button className={tab === 'recs' ? 'tab on' : 'tab'} onClick={() => setTab('recs')}>Recommendations</button>
-        <button className={tab === 'cal' ? 'tab on' : 'tab'} onClick={() => setTab('cal')}>Calibration</button>
-        {r?.mode === 'own' && <button className={tab === 'data' ? 'tab on' : 'tab'} onClick={() => setTab('data')}>Machine data</button>}
-        <button className={tab === 'how' ? 'tab on' : 'tab'} onClick={() => setTab('how')}>How predictions work</button>
-      </nav>
-      {error && <p className="error" role="alert">{error}</p>}
-      {!r ? <p>Loading…</p> : tab === 'recs' ? <Recommendations r={r} reload={load} onOpenItem={onOpenItem} onOpenWorkOrder={onOpenWorkOrder} />
-        : tab === 'cal' ? <CalibrationOverview onOpen={(id) => { sessionStorage.setItem('lead.openTab', 'calibration'); onOpenItem(id); }} />
-        : tab === 'data' ? <MachineData me={me} /> : <HowItWorks />}
+      <h1>Machine data</h1>
+      <p className="muted">Connect machines and pick their tags; set up wear watches. Each machine's page shows its condition and recommendations. Advice only.</p>
+      <MachineData me={me} />
+      <details className="card"><summary>How predictions work</summary><HowItWorks /></details>
     </>
   );
 }
 
-function Recommendations({ r, reload, onOpenItem, onOpenWorkOrder }: { r: ListResponse; reload: () => void; onOpenItem: (id: number) => void; onOpenWorkOrder: (id: number) => void }) {
-  const [showCovered, setShowCovered] = useState(false);
+export function CalibrationPage({ onOpenItem }: { onOpenItem: (id: number) => void }) {
   return (
     <>
-      <div className="card pdm-notes">
-        {!r.enabled && <p className="muted">LEAD's own predictions are switched off at this site (Logbook settings, "Predictive maintenance", approved by QA).{r.historianLinked ? ' The Historian\'s recommendations are shown.' : ''}</p>}
-        {r.mode === 'historian' && <p className="muted">The Historian is linked: machine data and its wear watches are in the Historian; its recommendations are listed here with LEAD's own.</p>}
-        {r.mode === 'off' && <p className="muted">Machine data is not set up on this server: LEAD recommends from the logbook history only.</p>}
-        {r.historianOff && <p className="error">{r.historianOff}</p>}
-        <DataHealth h={r.health} mode={r.mode} />
-      </div>
-      {!r.items.length ? <div className="card"><p className="muted">No open maintenance recommendations.</p></div> : (
-        <div className="pdm-list">
-          {r.items.map((x) => <RecCard key={x.ref} x={x} mayDecide={r.mayDecide} reload={reload} onOpenItem={onOpenItem} onOpenWorkOrder={onOpenWorkOrder} />)}
-        </div>
-      )}
-      {r.covered.length > 0 && (
-        <div className="card">
-          <button className="link dark" onClick={() => setShowCovered(!showCovered)}>{showCovered ? 'Hide' : 'Show'} recommendations covered by a stronger one ({r.covered.length})</button>
-          {showCovered && (
-            <ul className="plain">
-              {r.covered.map((x) => <li key={x.ref}>{x.code} · {x.modeName} ({x.sourceLabel}): covered by {refText(x.supersededBy)}.</li>)}
-            </ul>
-          )}
-        </div>
-      )}
-      {r.closed.length > 0 && (
-        <div className="card">
-          <h2>Closed in the last 90 days</h2>
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Machine</th><th>Failure mode</th><th>Source</th><th>Outcome</th><th>When</th><th>Note</th></tr></thead>
-              <tbody>
-                {r.closed.map((x) => (
-                  <tr key={x.ref}>
-                    <td>{x.code}</td><td>{x.modeName}</td><td>{x.sourceLabel}</td><td>{STATUS_WORD[x.status] ?? x.status}</td>
-                    <td>{x.closedAt ? plantTime(x.closedAt) : '—'}{x.closedBy && <><br /><span className="muted">{x.closedBy}</span></>}</td><td>{x.closeNote}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+      <h1>Calibration</h1>
+      <p className="muted">Predictive calibration: drift of each instrument from its calibrations, the date it is expected out of tolerance and interval suggestions for QA. Suggestions only.</p>
+      <CalibrationOverview onOpen={(id) => { sessionStorage.setItem('lead.openTab', 'calibration'); onOpenItem(id); }} />
     </>
-  );
-}
-
-function DataHealth({ h, mode }: { h: Record<string, number | null>; mode: string }) {
-  const seen = h.collector_seen_s;
-  return (
-    <details>
-      <summary>What the predictions stand on</summary>
-      <ul className="plain">
-        <li>{h.breakdowns180 ?? 0} breakdowns on {h.machines180 ?? 0} machines in the last 180 days (repeat failures).</li>
-        {mode === 'own' && <>
-          <li>{h.tags ?? 0} machine tags on {h.machines_with_tags ?? 0} machines; {h.means_day ?? 0} ten-minute values in the last day.</li>
-          <li>{h.watches ?? 0} approved wear watches{h.watches_waiting ? `, ${h.watches_waiting} waiting for approval` : ''}.</li>
-          <li>Collector: {seen == null ? 'not seen yet' : seen < 60 ? 'reporting' : `last seen ${Math.round(seen / 60)} minutes ago`}.</li>
-        </>}
-      </ul>
-    </details>
   );
 }
 
@@ -248,7 +176,8 @@ export function MachineCondition({ equipment, me, onOpenWorkOrder, empty = false
   if (!r) return empty ? <p className="muted">Loading…</p> : null;
   if (!r.items.length && !r.watches.length && !r.tags.length) return empty ? (
     <section className="card" aria-label="Machine condition"><h2>Machine condition</h2>
-      <p className="muted">No open maintenance recommendations for this machine{r.mode === 'own' ? ', and no machine tags or wear watches yet (Maintenance, Machine data)' : ''}.</p></section>) : null;
+      <p className="muted">No open maintenance recommendations for this machine{r.mode === 'own' ? ', and no machine tags or wear watches yet (menu: Machine data)' : ''}.</p>
+      <details className="pdm-how"><summary>How predictions work</summary><HowItWorks /></details></section>) : null;
   return (
     <section className="card" aria-label="Machine condition">
       <h2>Machine condition</h2>
@@ -264,6 +193,7 @@ export function MachineCondition({ equipment, me, onOpenWorkOrder, empty = false
         </div>
       ))}
       {r.tags.length > 0 && <LiveTable tags={r.tags} />}
+      {empty && <details className="pdm-how"><summary>How predictions work</summary><HowItWorks /></details>}
     </section>
   );
 }

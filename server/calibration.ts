@@ -15,7 +15,7 @@ import { HistorianOff } from './historian.js';
 // An as-found error outside the tolerance flags "check the batches since the last good calibration", with the list.
 // With machine data (the Historian linked, or LEAD's own collector): calibration watches on two sensors measuring the same
 // thing (pair), a smart transmitter's own status tag (device), and a reading creeping week after week (shift).
-// All alerts are recommendations (source 'calibration') on the Maintenance page: the calibration owner decides.
+// All alerts are recommendations (source 'calibration') on the instrument's predictive-maintenance tab: the calibration owner decides.
 
 export const CAL_MODE = 'calibration';
 const DAY = 864e5;

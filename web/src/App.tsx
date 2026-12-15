@@ -7,12 +7,12 @@ import { LogbookSettings } from './pages/LogbookSettings.js';
 import { EquipmentPage } from './pages/EquipmentPage.js';
 import { Breakdowns } from './pages/Breakdowns.js';
 import { WorkOrders } from './pages/WorkOrders.js';
-import { Maintenance } from './pages/Maintenance.js';
+import { CalibrationPage, MachineDataPage } from './pages/Maintenance.js';
 import { setServerTime } from './clock.js';
 import { onSessionEnd, remember, returnAfterSignIn } from './session.js';
 
-type Page = 'home' | 'masterdata' | 'settings' | 'equipment' | 'breakdowns' | 'workorders' | 'maintenance';
-const PAGES: Page[] = ['home', 'masterdata', 'settings', 'equipment', 'breakdowns', 'workorders', 'maintenance'];
+type Page = 'home' | 'masterdata' | 'settings' | 'equipment' | 'breakdowns' | 'workorders' | 'calibration' | 'machinedata';
+const PAGES: Page[] = ['home', 'masterdata', 'settings', 'equipment', 'breakdowns', 'workorders', 'calibration', 'machinedata'];
 // P-12: the page a session ended on is kept in the hash (#page=…), so signing in comes back to it.
 const hashPage = () => PAGES.find((p) => p === /(?:^#|&)page=(\w+)/.exec(window.location.hash)?.[1]);
 
@@ -26,7 +26,7 @@ export function App() {
   // Plant Logbook check 15 Dec 2026: "Logbooks" in the menu always goes back to the list, also from an item opened
   // from that list (its own state, so clearing openId alone changed nothing): each click starts the page afresh.
   const [listVisit, setListVisit] = useState(0);
-  // D-101: a work order opened from the Maintenance page.
+  // D-101: a work order opened from a machine's predictive-maintenance tab.
   const [woId, setWoId] = useState<number | undefined>(undefined);
   // P-12: an API call answered 401: the sign-in screen shows, saying the session ended (only if a signed-in screen showed).
   const [ended, setEnded] = useState(false);
@@ -51,6 +51,12 @@ export function App() {
     void api<{ simulated?: boolean; serverTime?: string }>('GET', '/api/health', undefined, true)
       .then((h) => { setServerTime(h.serverTime); setSimulated(!!h.simulated); }, () => {});
   }, []);
+  // D-104: the Machine data page (machine connections, tags, wear watches) only when LEAD runs its own collector.
+  const [ownData, setOwnData] = useState(false);
+  useEffect(() => {
+    if (!me || !can(me, 'site.manage')) return;
+    void api<{ mode: string }>('GET', '/api/maintenance/model').then((m) => setOwnData(m.mode === 'own'), () => {});
+  }, [me]);
   const banner = simulated && <div className="sim-banner" role="note">Simulated demo data · fictional plant</div>;
 
   // The scanned item is now open in state: drop #open= from the URL so a later navigation or reload stays clean.
@@ -114,7 +120,8 @@ export function App() {
           <button className={page === 'equipment' ? 'tab on' : 'tab'} onClick={() => { setOpenId(undefined); setListVisit((n) => n + 1); setPage('equipment'); }}>Logbooks</button>
           <button className={page === 'breakdowns' ? 'tab on' : 'tab'} onClick={() => setPage('breakdowns')}>Breakdowns</button>
           <button className={page === 'workorders' ? 'tab on' : 'tab'} onClick={() => { setWoId(undefined); setPage('workorders'); }}>Work orders</button>
-          <button className={page === 'maintenance' ? 'tab on' : 'tab'} onClick={() => setPage('maintenance')}>Maintenance</button>
+          <button className={page === 'calibration' ? 'tab on' : 'tab'} onClick={() => setPage('calibration')}>Calibration</button>
+          {ownData && <button className={page === 'machinedata' ? 'tab on' : 'tab'} onClick={() => setPage('machinedata')}>Machine data</button>}
           <button className={page === 'masterdata' ? 'tab on' : 'tab'} onClick={() => setPage('masterdata')}>Master data</button>
           {(can(me, 'settings.draft') || can(me, 'settings.approve')) && (
             <button className={page === 'settings' ? 'tab on' : 'tab'} onClick={() => setPage('settings')}>Logbook settings</button>
@@ -133,7 +140,8 @@ export function App() {
         {page === 'equipment' && <EquipmentPage key={listVisit} me={me} openId={openId} />}
         {page === 'breakdowns' && <Breakdowns onOpen={(id) => { setOpenId(id); setPage('equipment'); }} />}
         {page === 'workorders' && <WorkOrders key={woId ?? 0} me={me} openId={woId} onOpenItem={(id) => { setOpenId(id); setPage('equipment'); }} />}
-        {page === 'maintenance' && <Maintenance me={me} onOpenItem={(id) => { setOpenId(id); setPage('equipment'); }} onOpenWorkOrder={(id) => { setWoId(id); setPage('workorders'); }} />}
+        {page === 'calibration' && <CalibrationPage onOpenItem={(id) => { setOpenId(id); setPage('equipment'); }} />}
+        {page === 'machinedata' && ownData && <MachineDataPage me={me} />}
         {page === 'masterdata' && <MasterData me={me} />}
         {page === 'settings' && <LogbookSettings me={me} />}
       </main>

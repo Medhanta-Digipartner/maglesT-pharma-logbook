@@ -17,7 +17,7 @@ import { MlOff } from '../ml.js';
 import { refreshCalibration } from '../calibration.js';
 import { impactReader } from './calibration.js';
 
-// D-101 (owner 15 Dec 2026): the Maintenance page (one list of recommendations from LEAD's machine data, LEAD's
+// D-101 (owner 15 Dec 2026): recommendations (one list of recommendations from LEAD's machine data, LEAD's
 // history and the Historian; plan as a work order in one click, dismiss with a reason), the machine's condition (wear
 // trend, remaining life, live values) and the machine-data set-up when LEAD is sold alone (connections, browse, pick
 // tags, wear watches approved by a second person). Advice only: no item status, due date or interval is changed here.

@@ -201,7 +201,7 @@ function AddCalWatch({ r, onCancel, onDone }: { r: CalDetail; onCancel: () => vo
   );
 }
 
-/** The Maintenance page's overview: instruments and their calibration outlook. */
+/** The Calibration page's overview: instruments and their calibration outlook. */
 export function CalibrationOverview({ onOpen }: { onOpen: (id: number) => void }) {
   const [r, setR] = useState<{ items: { id: number; code: string; name: string; place: string; calibrations: number; withAsFound: number; tolerance: number | null; unit: string;
     ratePer30: number | null; errorToday: number | null; pctOfTolerance: number | null; ootDate: string | null; nextDue: string | null; currentDays: number | null; confidence: string;

@@ -657,7 +657,7 @@ table.register td:last-child, table.register th:last-child { padding-right: 16px
 }
 @page { size: A4; margin: 10mm; }
 
-/* D-101: predictive maintenance (Maintenance page, machine condition). */
+/* D-101: predictive maintenance (machine page: predictive maintenance tab; Machine data page). */
 .pdm-notes p { margin: 0; }
 .pdm-list { display: grid; gap: 0; }
 .pdm-card { gap: 8px; }

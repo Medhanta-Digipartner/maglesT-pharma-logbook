@@ -60,7 +60,7 @@ column names (plus `equipment_code`, `source` sensor / history, `rule`, `confide
 **Predictive maintenance (D-101).** `ML_URL` (the Historian's ML worker image) and `EDGE_SHARE` (folder shared with the
 Historian's collector image) switch on LEAD's own machine data when no Historian is linked; the platform runs both as
 `logbook-ml` and `logbook-edge`. `MD_COLLECTOR_NAME` (default plant-edge), `MACHINE_DATA_DEMO=1` (the collector's simulated
-machines). Recommendations need the approved site setting "Predictive maintenance"; they are advice only.
+machines). Recommendations need the approved site setting "Predictive maintenance"; they are advice only. Shown on each machine's page (Predictive maintenance tab; D-104); set-up on the Machine data page.
 **Predictive calibration (D-102).** Calibration entries take the as-found and as-left error; the tolerance and its unit
 come from the item's details. Per instrument: drift, predicted out-of-tolerance date, an interval proposal QA approves
 with an e-signature (the interval itself stays in master data), and the batches to check after an as-found out of
