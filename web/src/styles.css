@@ -724,3 +724,5 @@ button.link.inline { padding: 0; min-height: 0; font-weight: inherit; }
 .drawer-list li { padding: 6px 0; border-bottom: 1px solid var(--line); } .drawer-list .link { text-align: left; }
 .drawer-devs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; } .dev-chip { background: var(--warn-soft); border-radius: 8px; padding: 4px 10px; font-size: .86rem; }
 @media (max-width: 700px) { .ab-explain dl { grid-template-columns: 1fr; } .drawer { padding: 16px 14px; } }
+.drawer-item { display: block; width: 100%; text-align: left; background: none; border: 0; box-shadow: none; padding: 4px 0; min-height: 0; color: var(--text, inherit); font-weight: 600; cursor: pointer; }
+.drawer-item .muted { font-weight: 400; } .drawer-list { list-style: none; padding: 0; }

@@ -406,7 +406,7 @@ function Abnormal({ d, codeToId, onOpen }: { d: AbData | null; codeToId: (code: 
   );
 }
 
-function Explain({ r, all, codeToId, onOpen, onBatch }: { r: AbRow; all: AbRow[]; codeToId: (code: string) => number | undefined; onOpen: (id: number) => void; onBatch: (b: string) => void }) {
+function Explain({ r, all, codeToId, onOpen, onBatch }: { r: AbRow; all: AbRow[]; codeToId: (code: string) => number | undefined; onOpen: (id: number) => void; onBatch?: (b: string) => void }) {
   const x = explain(r, all, shortTime);
   const item = r.where ? codeToId(r.where) : undefined;
   return (
@@ -419,7 +419,7 @@ function Explain({ r, all, codeToId, onOpen, onBatch }: { r: AbRow; all: AbRow[]
         {x.analysis.length > 0 && <><dt>Analysis</dt><dd><ul className="plain">{x.analysis.map((a) => <li key={a}>{a}</li>)}</ul></dd></>}
       </dl>
       <div className="actions">
-        {r.batch && <button className="primary" onClick={() => onBatch(r.batch!)}>Open batch {r.batch}</button>}
+        {r.batch && onBatch && <button className="primary" onClick={() => onBatch(r.batch!)}>Open batch {r.batch}</button>}
         {item !== undefined && <button onClick={() => onOpen(item)}>Open {r.where} logbook</button>}
       </div>
       <p className="muted small">Advice only. The batch record and the Historian are the evidence; decisions are recorded there and in Deviations.</p>
@@ -454,9 +454,9 @@ function BatchDrawer({ number, codeToId, onClose, onOpen }: { number: string; co
           <h3>Problems (batch record and Historian)</h3>
           {!d.rows.length ? <p className="muted">None.</p> : <ul className="plain drawer-list">{d.rows.map((r) => {
             const on = openKey === r.key;
-            return <li key={r.key}><button className="link dark" aria-expanded={on} onClick={() => setOpenKey(on ? null : r.key)}>
+            return <li key={r.key}><button className="drawer-item" aria-expanded={on} onClick={() => setOpenKey(on ? null : r.key)}>
               <span className="sev" style={{ background: SEV_COLOR[r.severity] }}>{r.severity}</span> {r.what} <span className="muted">· {KIND_LABEL[r.kind] ?? r.kind} · {r.sources.join(' + ')} · {shortTime(r.at)}</span></button>
-              {on && <Explain r={r} all={d.rows} codeToId={codeToId} onOpen={onOpen} onBatch={() => {}} />}</li>;
+              {on && <Explain r={r} all={d.rows} codeToId={codeToId} onOpen={onOpen} />}</li>;
           })}</ul>}
           <h3>Deviations</h3>
           {d.deviations === null ? <p className="muted">Deviations not linked.</p> : !d.deviations.length ? <p className="muted">None names this batch.</p>
