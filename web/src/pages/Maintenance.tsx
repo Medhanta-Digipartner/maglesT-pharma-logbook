@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api, plantDay, plantTime, refusalLines, type Equipment, type Me } from '../api.js';
 import { SignDialog } from '../components/SignDialog.js';
-import { CalibrationOverview } from '../components/Calibration.js';
 import { ReasonDialog } from '../components/ReasonDialog.js';
 
 // D-101 (owner 15 Dec 2026): predictive maintenance in LEAD: recommendations (LEAD's machine data, LEAD's logbook history,
@@ -21,7 +20,8 @@ const SOURCE_CHIP: Record<string, string> = { sensor: 'chip-info', history: 'chi
 const problemsOf = (err: unknown) => refusalLines(err, {}).join(' ');
 
 // Owner 15 Dec 2026 (D-104): no separate predictive-maintenance page. Each machine's own page shows its recommendations,
-// wear trends and live tags ("Predictive maintenance" tab, MachineCondition below); calibration has its own page.
+// wear trends and live tags ("Predictive maintenance" tab, MachineCondition below); calibration predictions are on its
+// "Predictive calibration" tab (D-106; D-107: no separate Calibration page).
 // The machine-data set-up (LEAD sold alone) is its own menu page for the site engineer.
 export function MachineDataPage({ me }: { me: Me }) {
   return (
@@ -30,16 +30,6 @@ export function MachineDataPage({ me }: { me: Me }) {
       <p className="muted">Connect machines and pick their tags; set up wear watches. Each machine's page shows its condition and recommendations. Advice only.</p>
       <MachineData me={me} />
       <details className="card"><summary>How predictions work</summary><HowItWorks /></details>
-    </>
-  );
-}
-
-export function CalibrationPage({ onOpenItem }: { onOpenItem: (id: number) => void }) {
-  return (
-    <>
-      <h1>Calibration</h1>
-      <p className="muted">Predictive calibration: drift of each instrument from its calibrations, the date it is expected out of tolerance and interval suggestions for QA. Suggestions only.</p>
-      <CalibrationOverview onOpen={(id) => { sessionStorage.setItem('lead.openTab', 'calibration'); onOpenItem(id); }} />
     </>
   );
 }

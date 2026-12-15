@@ -118,12 +118,7 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
   const [products, setProducts] = useState<Product[]>([]);
   const [form, setForm] = useState<{ type: string; correcting?: Entry; completing?: Entry; preset?: Record<string, unknown> } | null>(null);
   const [activity, setActivity] = useState('');
-  // D-102: the Calibration page's outlook opens an item on its Predictive calibration tab (one-time hint).
-  const [tab, setTab] = useState<'log' | 'history' | 'reservations' | 'workorders' | 'condition' | 'calibration'>(() => {
-    const hint = sessionStorage.getItem('lead.openTab');
-    sessionStorage.removeItem('lead.openTab');
-    return hint === 'calibration' ? 'calibration' : 'log';
-  });
+  const [tab, setTab] = useState<'log' | 'history' | 'reservations' | 'workorders' | 'condition' | 'calibration'>('log');
   const [woOpen, setWoOpen] = useState<number | null>(null);
   // D-106: the Predictive calibration tab where calibration applies: an instrument, an item calibrated on a schedule, or one
   // with calibrations or calibration watches (or machine tags a site engineer may watch).

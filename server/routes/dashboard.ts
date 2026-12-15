@@ -116,4 +116,30 @@ export function dashboardRoutes(app: FastifyInstance, sql: Sql) {
     const r = await app.abnormal.read(ABNORMAL_DAYS, (id) => codes.get(id) ?? null);
     return { linked: true, days: ABNORMAL_DAYS, sources: r.sources, off: r.off, rows: r.rows.slice(0, 300), analysis: analyse(r.rows) };
   });
+
+  // D-107 (owner 15 Dec 2026): one batch's problems for Home's batch drawer: its abnormal records (TrueBatch, Historian), the
+  // deviations naming it (Deviations) and the Logbook's own entries for it. Read only.
+  app.get<{ Params: { number: string } }>('/api/dashboard/batches/:number', anyUser, async (req, reply) => {
+    if (!app.abnormal) return reply.code(404).send({ error: 'not_linked' });
+    const number = String(req.params.number).slice(0, 60);
+    const items = await logbookItems(sql, app.master);
+    const codes = new Map(items.map((i) => [i.itemId, i.code]));
+    const byId = new Map(items.map((i) => [i.id, i]));
+    const [r, batch, deviations, logbook] = await Promise.all([
+      app.abnormal.read(ABNORMAL_DAYS, (id) => codes.get(id) ?? null),
+      app.batches ? app.batches.get(number).then((b) => b.batch, () => null) : Promise.resolve(null),
+      app.deviations?.byBatch ? app.deviations.byBatch(number).catch(() => null) : Promise.resolve(null),
+      sql<{ id: number; equipment_id: number; logbook_type: string; activity_start: Date; activity_end: Date | null; by_name: string }[]>`
+        select e.id::int, e.equipment_id::int, e.logbook_type, e.activity_start, e.activity_end, u.full_name as by_name from entries e join users u on u.id = e.entered_by
+        where e.batch = ${number} and not exists (select 1 from entries x where x.supersedes = e.id) order by e.activity_start limit 200`,
+    ]);
+    const rows = r.rows.filter((x) => x.batch === number);
+    return {
+      number, batch, rows, deviations, off: r.off,
+      logbook: logbook.map((e) => ({ id: e.id, equipmentId: e.equipment_id, code: byId.get(e.equipment_id)?.code ?? '?', name: byId.get(e.equipment_id)?.name ?? '',
+        what: TYPE_LABEL[e.logbook_type] ?? e.logbook_type, start: e.activity_start, end: e.activity_end, by: e.by_name })),
+      summary: { total: rows.length, open: rows.filter((x) => x.open).length, critical: rows.filter((x) => x.severity === 'critical').length,
+        byKind: Object.entries(rows.reduce<Record<string, number>>((m, x) => { m[x.kind] = (m[x.kind] ?? 0) + 1; return m; }, {})).map(([key, n]) => ({ key, n })) },
+    };
+  });
 }

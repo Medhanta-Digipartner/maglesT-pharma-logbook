@@ -7,12 +7,12 @@ import { LogbookSettings } from './pages/LogbookSettings.js';
 import { EquipmentPage } from './pages/EquipmentPage.js';
 import { Breakdowns } from './pages/Breakdowns.js';
 import { WorkOrders } from './pages/WorkOrders.js';
-import { CalibrationPage, MachineDataPage } from './pages/Maintenance.js';
+import { MachineDataPage } from './pages/Maintenance.js';
 import { setServerTime } from './clock.js';
 import { onSessionEnd, remember, returnAfterSignIn } from './session.js';
 
-type Page = 'home' | 'masterdata' | 'settings' | 'equipment' | 'breakdowns' | 'workorders' | 'calibration' | 'machinedata';
-const PAGES: Page[] = ['home', 'masterdata', 'settings', 'equipment', 'breakdowns', 'workorders', 'calibration', 'machinedata'];
+type Page = 'home' | 'masterdata' | 'settings' | 'equipment' | 'breakdowns' | 'workorders' | 'machinedata';
+const PAGES: Page[] = ['home', 'masterdata', 'settings', 'equipment', 'breakdowns', 'workorders', 'machinedata'];
 // P-12: the page a session ended on is kept in the hash (#page=…), so signing in comes back to it.
 const hashPage = () => PAGES.find((p) => p === /(?:^#|&)page=(\w+)/.exec(window.location.hash)?.[1]);
 
@@ -120,7 +120,6 @@ export function App() {
           <button className={page === 'equipment' ? 'tab on' : 'tab'} onClick={() => { setOpenId(undefined); setListVisit((n) => n + 1); setPage('equipment'); }}>Logbooks</button>
           <button className={page === 'breakdowns' ? 'tab on' : 'tab'} onClick={() => setPage('breakdowns')}>Breakdowns</button>
           <button className={page === 'workorders' ? 'tab on' : 'tab'} onClick={() => { setWoId(undefined); setPage('workorders'); }}>Work orders</button>
-          <button className={page === 'calibration' ? 'tab on' : 'tab'} onClick={() => setPage('calibration')}>Calibration</button>
           {ownData && <button className={page === 'machinedata' ? 'tab on' : 'tab'} onClick={() => setPage('machinedata')}>Machine data</button>}
           <button className={page === 'masterdata' ? 'tab on' : 'tab'} onClick={() => setPage('masterdata')}>Master data</button>
           {(can(me, 'settings.draft') || can(me, 'settings.approve')) && (
@@ -140,7 +139,6 @@ export function App() {
         {page === 'equipment' && <EquipmentPage key={listVisit} me={me} openId={openId} />}
         {page === 'breakdowns' && <Breakdowns onOpen={(id) => { setOpenId(id); setPage('equipment'); }} />}
         {page === 'workorders' && <WorkOrders key={woId ?? 0} me={me} openId={woId} onOpenItem={(id) => { setOpenId(id); setPage('equipment'); }} />}
-        {page === 'calibration' && <CalibrationPage onOpenItem={(id) => { setOpenId(id); setPage('equipment'); }} />}
         {page === 'machinedata' && ownData && <MachineDataPage me={me} />}
         {page === 'masterdata' && <MasterData me={me} />}
         {page === 'settings' && <LogbookSettings me={me} />}

@@ -1,3 +1,4 @@
+import { explain, KIND_WORD, type AbRow } from './explain.js';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Exceptions, OVERDUE_PAGE, type Overdue } from '../components/Exceptions.js';
 import { api, nDays, useOf, daysLeft, DEADLINE_LABEL, plantDay, plantTime, timeLeft, timeText, TYPE_LABEL, type Due, type Entry, type Equipment, type EquipmentStatus, type Me } from '../api.js';
@@ -14,8 +15,6 @@ import { serverNow } from '../clock.js';
 export interface Item { eq: Equipment; st: EquipmentStatus }
 type Tab = 'compliance' | 'review' | 'abnormal';
 // D-105: part 3, open exceptions and abnormalities from the TrueBatch products and the Historian (read only).
-interface AbRow { key: string; kind: string; severity: 'critical' | 'major' | 'minor'; open: boolean; batch: string | null; product: string | null; where: string | null;
-  what: string; value: number | null; unit: string | null; low: number | null; high: number | null; at: string; status: string; sources: string[] }
 interface AbData { linked: boolean; days?: number; sources?: string[]; off?: string[]; rows?: AbRow[]; error?: boolean;
   analysis?: { total: number; open: number; critical: number; both: number; bySeverity: { key: string; n: number }[]; byKind: { key: string; n: number }[];
     bySource: { key: string; n: number }[]; byBatch: { key: string; n: number }[]; insights: { level: 'high' | 'medium' | 'info'; text: string }[] } }
@@ -368,46 +367,109 @@ const KIND_LABEL: Record<string, string> = { reading: 'Reading out of limits', c
   spc: 'Outside validated range', finding: 'Historian finding' };
 const SEV_COLOR: Record<string, string> = { critical: C.over, major: '#d9622b', minor: C.due };
 const limits = (r: AbRow) => (r.low === null && r.high === null ? '' : `${r.low ?? '–'} to ${r.high ?? '–'}`);
-function Abnormal({ d }: { d: AbData | null }) {
-  const [kind, setKind] = useState<string | null>(null);
-  // D-106: the first 50 rows, then 50 more at a time (a long list made the phone page very long).
+function Abnormal({ d, codeToId, onOpen }: { d: AbData | null; codeToId: (code: string) => number | undefined; onOpen: (id: number) => void }) {
+  // D-106: the first 50 rows, then 50 more at a time. D-107: the section is the list only; a row opens its explanation
+  // (what happened, why it matters, what to do, its own analysis); a batch opens the batch drawer.
   const [shown, setShown] = useState(50);
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const [batch, setBatch] = useState<string | null>(null);
   if (!d) return <div className="dash-panel"><div className="skel skel-line w40" /><div className="skel skel-block" /></div>;
   if (d.error) return <section className="dash-panel"><p className="error">The batch records could not be read just now. Try again in a minute.</p></section>;
   if (!d.linked) return <section className="dash-panel"><p className="muted">TrueBatch not linked: no batch records to read on this site.</p></section>;
-  const a = d.analysis!;
-  const rows = d.rows!.filter((r) => !kind || r.kind === kind).sort((x, y) => Number(y.open) - Number(x.open) || y.at.localeCompare(x.at));
+  const all = d.rows!;
+  const rows = [...all].sort((x, y) => Number(y.open) - Number(x.open) || y.at.localeCompare(x.at));
   return (
-    <>
-      <p className="muted">From {d.sources!.join(', ')} · last {d.days} days and everything still open · read only.</p>
+    <section className="dash-panel" aria-label="Exceptions and abnormalities">
+      <div className="panel-head"><h2>Exceptions and abnormalities</h2><span className="pill bad">{rows.length}</span>
+        <span className="muted">from {d.sources!.join(', ')} · last {d.days} days and everything still open · select a row for what to do</span></div>
       {d.off!.length > 0 && <p className="error" role="alert">Not reachable just now: {d.off!.join(', ')}. The rest is shown.</p>}
-      <section className="dash-panel" aria-label="Analysis">
-        <div className="panel-head"><h2>Analysis and suggestions</h2><span className="muted">fixed rules over the abnormal records only</span></div>
-        <ul className="insights">{a.insights.map((x, n) => <li key={n} className={x.level}><span className="ins-tag">{x.level === 'high' ? 'Act now' : x.level === 'medium' ? 'Look into' : 'OK'}</span>{x.text}</li>)}</ul>
-        <div className="three-col">
-          <div><h4>By type</h4><Bars rows={a.byKind.map((r) => ({ key: r.key, label: KIND_LABEL[r.key] ?? r.key, n: r.n, color: C.life }))} onPick={(k) => { setKind(kind === k ? null : k); setShown(50); }} /></div>
-          <div><h4>By severity</h4><Bars rows={a.bySeverity.map((r) => ({ key: r.key, label: r.key, n: r.n, color: SEV_COLOR[r.key] ?? C.grey }))} /></div>
-          <div><h4>Batches with most records</h4><Bars rows={a.byBatch.map((r) => ({ key: r.key, label: r.key, n: r.n, color: C.use }))} /></div>
-        </div>
-        <p className="muted small">By source: {a.bySource.map((s) => `${s.key} ${s.n}`).join(' · ')}{a.both ? ` · ${a.both} seen by both (one row each)` : ''}</p>
-      </section>
-      <section className="dash-panel" aria-label="Exceptions and abnormalities">
-        <div className="panel-head"><h2>{kind ? KIND_LABEL[kind] ?? kind : 'Exceptions and abnormalities'}</h2><span className="pill bad">{rows.length}</span>
-          {kind && <button className="link" onClick={() => { setKind(null); setShown(50); }}>All types</button>}</div>
-        {rows.length === 0 ? <p className="all-good"><span aria-hidden="true">✓</span> Nothing abnormal.</p> : (
-          <div className="table-wrap"><table className="plain-table">
-            <thead><tr><th>Batch</th><th>What</th><th>Value</th><th>Severity</th><th>Status</th><th>Source</th><th>When</th></tr></thead>
-            <tbody>{rows.slice(0, shown).map((r) => (
-              <tr key={r.key}><td className="nowrap"><strong>{r.batch ?? '—'}</strong>{r.product && <small className="cell-sub">{r.product}</small>}</td>
+      {rows.length === 0 ? <p className="all-good"><span aria-hidden="true">✓</span> Nothing abnormal.</p> : (
+        <div className="table-wrap"><table className="plain-table ab-table">
+          <thead><tr><th>Batch</th><th>What</th><th>Value</th><th>Severity</th><th>Status</th><th>Source</th><th>When</th></tr></thead>
+          <tbody>{rows.slice(0, shown).map((r) => {
+            const on = openKey === r.key;
+            return [
+              <tr key={r.key} className={`clickable${on ? ' on' : ''}`} aria-expanded={on} onClick={() => setOpenKey(on ? null : r.key)}>
+                <td className="nowrap"><strong>{r.batch ?? '—'}</strong>{r.product && <small className="cell-sub">{r.product}</small>}</td>
                 <td>{r.what}<small className="cell-sub">{KIND_LABEL[r.kind] ?? r.kind}{r.where ? ` · ${r.where}` : ''}</small></td>
                 <td className="nowrap">{r.value !== null ? `${r.value}${r.unit ? ` ${r.unit}` : ''}` : ''}{limits(r) && <small className="cell-sub">limits {limits(r)}</small>}</td>
                 <td><span className="sev" style={{ background: SEV_COLOR[r.severity] }}>{r.severity}</span></td>
-                <td>{r.status}</td><td>{r.sources.join(' + ')}</td><td className="nowrap">{shortTime(r.at)}</td></tr>))}</tbody>
-          </table></div>
-        )}
-        {rows.length > shown && <p className="show-more"><button onClick={() => setShown(shown + 50)}>Show more ({rows.length - shown} more)</button></p>}
-      </section>
-    </>
+                <td>{r.open ? 'open' : r.status.split('; ')[0]}</td><td>{r.sources.join(' + ')}</td><td className="nowrap">{shortTime(r.at)}</td></tr>,
+              on && <tr key={`${r.key}-x`} className="ab-explain-row"><td colSpan={7}><Explain r={r} all={all} codeToId={codeToId} onOpen={onOpen} onBatch={setBatch} /></td></tr>,
+            ];
+          })}</tbody>
+        </table></div>
+      )}
+      {rows.length > shown && <p className="show-more"><button onClick={() => setShown(shown + 50)}>Show more ({rows.length - shown} more)</button></p>}
+      {batch && <BatchDrawer number={batch} codeToId={codeToId} onClose={() => setBatch(null)} onOpen={(id) => { setBatch(null); onOpen(id); }} />}
+    </section>
+  );
+}
+
+function Explain({ r, all, codeToId, onOpen, onBatch }: { r: AbRow; all: AbRow[]; codeToId: (code: string) => number | undefined; onOpen: (id: number) => void; onBatch: (b: string) => void }) {
+  const x = explain(r, all, shortTime);
+  const item = r.where ? codeToId(r.where) : undefined;
+  return (
+    <div className="ab-explain">
+      <h3>{x.problem}</h3>
+      <dl>
+        <dt>What happened</dt><dd>{x.happened}</dd>
+        <dt>Why it matters</dt><dd>{x.why}</dd>
+        <dt>What to do</dt><dd>{x.todo}</dd>
+        {x.analysis.length > 0 && <><dt>Analysis</dt><dd><ul className="plain">{x.analysis.map((a) => <li key={a}>{a}</li>)}</ul></dd></>}
+      </dl>
+      <div className="actions">
+        {r.batch && <button className="primary" onClick={() => onBatch(r.batch!)}>Open batch {r.batch}</button>}
+        {item !== undefined && <button onClick={() => onOpen(item)}>Open {r.where} logbook</button>}
+      </div>
+      <p className="muted small">Advice only. The batch record and the Historian are the evidence; decisions are recorded there and in Deviations.</p>
+    </div>
+  );
+}
+
+interface BatchData { number: string; batch: { productCode: string; status: string; source: string; inProduction: boolean } | null; rows: AbRow[]; off: string[];
+  deviations: { number: string; status: string; title: string | null }[] | null;
+  logbook: { id: number; equipmentId: number; code: string; name: string; what: string; start: string; end: string | null; by: string }[];
+  summary: { total: number; open: number; critical: number; byKind: { key: string; n: number }[] } }
+function BatchDrawer({ number, codeToId, onClose, onOpen }: { number: string; codeToId: (code: string) => number | undefined; onClose: () => void; onOpen: (id: number) => void }) {
+  const [d, setD] = useState<BatchData | null>(null);
+  const [error, setError] = useState('');
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  useEffect(() => { void api<BatchData>('GET', `/api/dashboard/batches/${encodeURIComponent(number)}`).then(setD).catch(() => setError('This batch could not be read just now.')); }, [number]);
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
+  return (
+    <div className="drawer-wrap" role="dialog" aria-modal="true" aria-label={`Batch ${number}`} onClick={onClose}>
+      <aside className="drawer" onClick={(e) => e.stopPropagation()}>
+        <header className="drawer-head">
+          <div><h2>Batch {number}</h2>{d?.batch && <p className="muted">{d.batch.productCode} · {d.batch.status.toLowerCase().replaceAll('_', ' ')} · {d.batch.source}</p>}</div>
+          <button onClick={onClose}>Close</button>
+        </header>
+        {error && <p className="error">{error}</p>}
+        {!d ? !error && <p className="muted">Loading…</p> : <>
+          <h3>Summary</h3>
+          <p>{d.summary.total ? <>{d.summary.total} problem(s) in the last 30 days: {d.summary.byKind.map((k) => `${k.n} ${KIND_WORD[k.key] ?? k.key}`).join(', ')}. {d.summary.open} still open{d.summary.critical ? `, ${d.summary.critical} critical` : ''}.</> : 'No problems in the last 30 days.'}
+            {d.deviations && d.deviations.length > 0 ? ` Deviations naming this batch: ${d.deviations.length}.` : d.deviations ? ' No deviation names this batch.' : ''}
+            {d.summary.open ? ' Close the open items before the batch is reviewed for release.' : ''}</p>
+          {d.off.length > 0 && <p className="error">Not reachable just now: {d.off.join(', ')}.</p>}
+          <h3>Problems (batch record and Historian)</h3>
+          {!d.rows.length ? <p className="muted">None.</p> : <ul className="plain drawer-list">{d.rows.map((r) => {
+            const on = openKey === r.key;
+            return <li key={r.key}><button className="link dark" aria-expanded={on} onClick={() => setOpenKey(on ? null : r.key)}>
+              <span className="sev" style={{ background: SEV_COLOR[r.severity] }}>{r.severity}</span> {r.what} <span className="muted">· {KIND_LABEL[r.kind] ?? r.kind} · {r.sources.join(' + ')} · {shortTime(r.at)}</span></button>
+              {on && <Explain r={r} all={d.rows} codeToId={codeToId} onOpen={onOpen} onBatch={() => {}} />}</li>;
+          })}</ul>}
+          <h3>Deviations</h3>
+          {d.deviations === null ? <p className="muted">Deviations not linked.</p> : !d.deviations.length ? <p className="muted">None names this batch.</p>
+            : <div className="drawer-devs">{d.deviations.map((x) => <span key={x.number} className="dev-chip"><strong>{x.number}</strong> · {x.status}{x.title ? ` · ${x.title}` : ''}</span>)}</div>}
+          <h3>Logbook entries for this batch</h3>
+          {!d.logbook.length ? <p className="muted">None.</p> : <div className="table-wrap"><table className="plain-table">
+            <thead><tr><th>Item</th><th>Activity</th><th>From</th><th>To</th><th>By</th></tr></thead>
+            <tbody>{d.logbook.map((e) => <tr key={e.id} className="clickable" onClick={() => onOpen(e.equipmentId)}><td className="nowrap"><strong>{e.code}</strong><small className="cell-sub">{e.name}</small></td>
+              <td>{e.what}</td><td className="nowrap">{shortTime(e.start)}</td><td className="nowrap">{e.end ? shortTime(e.end) : '—'}</td><td>{e.by}</td></tr>)}</tbody>
+          </table></div>}
+        </>}
+      </aside>
+    </div>
   );
 }
 
@@ -522,7 +584,7 @@ export function Home({ me, onOpen }: { me: Me; onOpen: (equipmentId: number) => 
           </section>
         </>
       )}
-      {tab === 'abnormal' && <Abnormal d={abnormal} />}
+      {tab === 'abnormal' && <Abnormal d={abnormal} codeToId={(c) => equipment.find((e) => e.code === c)?.id} onOpen={onOpen} />}
       {tab === 'review' && <Review d={pending} onOpen={onOpen} exceptions={raised?.mayDecide ? raised.waiting : 0} onExceptions={() => setTab('compliance')} />}
     </>
   );

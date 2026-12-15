@@ -705,3 +705,22 @@ button.link.inline { padding: 0; min-height: 0; font-weight: inherit; }
 .snap-table td, .snap-table th { white-space: nowrap; }
 .small { font-size: 12px; }
 .snapshot code { word-break: break-all; }
+/* D-107: Home exceptions: a row opens its explanation; a batch opens the batch drawer. */
+.ab-table tr.clickable.on td { background: var(--brand-soft); }
+.ab-explain-row > td { background: #fffaf5; padding: 0; }
+.ab-explain { padding: 14px 16px; border-left: 4px solid var(--brand, #d9622b); }
+.ab-explain h3 { margin: 0 0 8px; font-size: 1rem; }
+.ab-explain dl { display: grid; grid-template-columns: 150px 1fr; gap: 6px 14px; margin: 0 0 10px; }
+.ab-explain dt { font-weight: 700; color: var(--brand-grey); font-size: .86rem; }
+.ab-explain dd { margin: 0; font-size: .92rem; }
+.ab-explain ul.plain { margin: 0; padding-left: 18px; list-style: disc; }
+.ab-explain .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+.drawer-wrap { position: fixed; inset: 0; z-index: 60; background: rgba(30, 20, 15, .35); display: flex; justify-content: flex-end; animation: fadein .2s ease both; }
+@keyframes fadein { from { opacity: 0; } }
+.drawer { width: min(860px, 100%); height: 100%; overflow-y: auto; background: var(--bg); padding: 22px 24px; box-shadow: -10px 0 30px rgba(0, 0, 0, .15); animation: slidein .25s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes slidein { from { transform: translateX(40px); opacity: 0; } }
+.drawer-head { display: flex; justify-content: space-between; gap: 12px; align-items: start; margin-bottom: 12px; } .drawer-head h2 { margin: 0; font-size: 1.6rem; }
+.drawer h3 { margin: 16px 0 6px; font-size: 1rem; }
+.drawer-list li { padding: 6px 0; border-bottom: 1px solid var(--line); } .drawer-list .link { text-align: left; }
+.drawer-devs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; } .dev-chip { background: var(--warn-soft); border-radius: 8px; padding: 4px 10px; font-size: .86rem; }
+@media (max-width: 700px) { .ab-explain dl { grid-template-columns: 1fr; } .drawer { padding: 16px 14px; } }

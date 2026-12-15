@@ -210,34 +210,3 @@ function AddCalWatch({ r, onCancel, onDone }: { r: CalDetail; onCancel: () => vo
     </div>
   );
 }
-
-/** The Calibration page's overview: instruments and their calibration outlook. */
-export function CalibrationOverview({ onOpen }: { onOpen: (id: number) => void }) {
-  const [r, setR] = useState<{ items: { id: number; code: string; name: string; place: string; calibrations: number; withAsFound: number; tolerance: number | null; unit: string;
-    ratePer30: number | null; errorToday: number | null; pctOfTolerance: number | null; ootDate: string | null; nextDue: string | null; currentDays: number | null; confidence: string;
-    ootFound: string | null; proposal: { suggested_days: number; current_days: number; direction: string } | null }[] } | null>(null);
-  useEffect(() => { void api<NonNullable<typeof r>>('GET', '/api/calibration').then(setR); }, []);
-  if (!r) return <p className="muted">Loading…</p>;
-  const shown = r.items.filter((i) => i.calibrations > 0);
-  return (
-    <section className="card" aria-label="Calibration outlook">
-      <h2>Calibration outlook</h2>
-      <p className="muted">Per instrument, from the as-found and as-left errors of its calibrations. Open one for its drift chart, the batches to check after an out-of-tolerance finding and QA's interval decision.</p>
-      {!shown.length ? <p className="muted">No calibrations recorded yet.</p> : (
-        <div className="table-wrap"><table className="cal-outlook">
-          <thead><tr><th>Item</th><th className="num">Drift / month</th><th className="num">Error today</th><th>Out of tolerance by</th><th>Next due</th><th>Flags</th></tr></thead>
-          <tbody>{shown.map((i) => (
-            <tr key={i.id}><td><button className="link" onClick={() => onOpen(i.id)}>{i.code}</button> <span className="muted">{i.name}</span></td>
-              <td className="num">{i.ratePer30 !== null ? `${i.ratePer30 > 0 ? '+' : ''}${i.ratePer30} ${i.unit}` : '-'}</td>
-              <td className="num">{i.errorToday !== null ? `${i.errorToday} (${i.pctOfTolerance} %)` : '-'}</td>
-              <td className={i.ootDate && i.nextDue && i.ootDate < i.nextDue ? 'bad' : ''}>{i.ootDate ? plantDay(i.ootDate) : '-'}</td>
-              <td>{i.nextDue ? plantDay(i.nextDue) : '-'}</td>
-              <td>{i.ootFound && <span className="chip chip-bad">Found out {plantDay(i.ootFound)}</span>}
-                {i.proposal && <span className="chip chip-warn">Interval {i.proposal.current_days} → {i.proposal.suggested_days} d</span>}
-                {i.withAsFound < 2 && <span className="muted small">{i.withAsFound ? 'one as-found' : 'no as-found yet'}</span>}</td></tr>
-          ))}</tbody>
-        </table></div>
-      )}
-    </section>
-  );
-}

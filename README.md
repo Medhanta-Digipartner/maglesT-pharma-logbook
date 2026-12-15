@@ -71,7 +71,8 @@ occurred and the alarms in that window (frozen copy with sha256; `GET /api/entri
 breakdown suggestion.
 **Open exceptions and abnormalities (D-105).** Home's third part reads the linked TrueBatch products' `reading_v1`,
 `deviation_note_v1`, `line_check_v1`, `inspection_v1`, `filter_integrity_v1`, `steriliser_cycle_v1` and the Historian's `excursion_v1`,
-`cpv_parameter_v1`, `finding_v1` (`GET /api/dashboard/exceptions`; read only; the same event once, with both sources).
+`cpv_parameter_v1`, `finding_v1` (`GET /api/dashboard/exceptions`; read only; the same event once, with both sources). Each row is explained in plain words
+(D-107); a batch opens a drawer (`GET /api/dashboard/batches/:number`: its problems, deviations and Logbook entries).
 `report.reliability_v1` (D-77) publishes MTBF and MTTR per item per calendar month (plant time, last 24 months), the same
 numbers as the breakdown register: MTBF = in-service hours (minus downtime) / breakdowns, MTTR = downtime hours / breakdowns; a breakdown whose repair is not finished counts once its repair ends (D-95).
 `report.equipment_status_v1` (D-45) publishes each item's status as the Logbook works it out (for TrueBatch Tablets), refreshed

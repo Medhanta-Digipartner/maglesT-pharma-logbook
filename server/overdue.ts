@@ -170,6 +170,8 @@ export interface Deviations {
   bySource(prefix: string): Promise<Map<string, RaisedDeviation>>;
   /** LB-7 (fix round 4 Dec 2026): the deviations a reference may be picked from: open ones, and those of the last 180 days. */
   recent?(): Promise<PickedDeviation[]>;
+  /** D-107: the deviations that name a batch (deviation_v1.batch), for Home's batch drawer. */
+  byBatch?(batch: string): Promise<{ number: string; status: string; title: string | null; openedAt: string | null; closedAt: string | null }[]>;
 }
 
 export function sqlDeviations(q: Sql): Deviations {
@@ -179,6 +181,11 @@ export function sqlDeviations(q: Sql): Deviations {
         select distinct on (source_ref) source_ref, number, status from report.deviation_v1
         where source_ref like ${prefix + '%'} order by source_ref, number`;
       return new Map(rows.map((r) => [r.source_ref, { number: r.number, status: r.status }]));
+    },
+    async byBatch(batch) {
+      return (await q<{ number: string; status: string; title: string | null; opened_at: string | null; closed_at: string | null }[]>`
+        select distinct on (number) number, status, title, opened_at::text, closed_at::text from report.deviation_v1
+        where batch = ${batch} order by number desc limit 50`).map((r) => ({ number: r.number, status: r.status, title: r.title, openedAt: r.opened_at, closedAt: r.closed_at }));
     },
     async recent() {
       return q<PickedDeviation[]>`

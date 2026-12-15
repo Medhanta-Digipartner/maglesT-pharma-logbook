@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { abnormalReader, analyse, mergeSameEvents, HISTORIAN_SOURCE, type AbnormalRow } from '../server/abnormal.js';
 import { call, freshApp, login, seedUser, TEST_DATABASE_URL, type TestApp } from './helpers.js';
 import { connect, type Sql } from '../server/db.js';
+import { explain } from '../web/src/pages/explain.js';
 
 // D-105 (owner 15 Dec 2026): Home's "Open exceptions and abnormalities" from the TrueBatch products' and the Historian's
 // published views (read only). Each product is a schema here, with only the views it publishes.
@@ -96,5 +97,33 @@ describe('Home: open exceptions and abnormalities (D-105)', () => {
     expect(out.map((r) => r.key)).toEqual(['a', 'b', 'c']);
     expect(out.every((r) => r.sources.length === 1)).toBe(true);
     expect(analyse([]).insights[0]!.level).toBe('info');
+  });
+
+  it('LB-06: a batch opens with its own problems, the deviations naming it and the Logbook entries for it (D-107)', async () => {
+    const r = await call(t.app, c.op1!, 'GET', '/api/dashboard/batches/TB1');
+    expect(r.statusCode).toBe(200);
+    const d = r.json() as { number: string; rows: AbnormalRow[]; deviations: unknown; logbook: unknown[]; summary: { total: number; open: number } };
+    expect(d.number).toBe('TB1');
+    expect(d.rows.map((x) => x.what).sort()).toEqual(['Blend time 2 min short', 'Loss on drying']);
+    expect(d.summary).toMatchObject({ total: 2, open: 0 });
+    expect(d.deviations).toBeNull();   // Deviations not linked here
+    expect(d.logbook).toEqual([]);
+    const saved = t.app.abnormal; t.app.abnormal = null;
+    expect((await call(t.app, c.op1!, 'GET', '/api/dashboard/batches/TB1')).statusCode).toBe(404);
+    t.app.abnormal = saved;
+  });
+
+  it('LB-06: each row is explained in plain words: what happened, why it matters, what to do, and its own analysis (D-107)', () => {
+    const at = new Date().toISOString();
+    const row = (n: number, batch: string): AbnormalRow => ({ key: `k${n}`, kind: 'reading', severity: 'major', open: false, batch, product: 'FG-A', where: 'Granulation › Dry',
+      what: 'Loss on drying', value: 2.6, unit: '%', low: null, high: 2, at, status: 'out of limits', sources: ['TrueBatch'] });
+    const all = [row(1, 'B1'), row(2, 'B2'), row(3, 'B3')];
+    const x = explain(all[0]!, all, () => 'today');
+    expect(x.problem).toBe('Loss on drying out of limits');
+    expect(x.happened).toContain('measured 2.6 %, above the upper limit 2 %');
+    expect(x.happened).toContain('in batch B1 (FG-A)');
+    expect(x.why).toMatch(/Moisture/);
+    expect(x.todo).toMatch(/drying time/);
+    expect(x.analysis[0]).toMatch(/^Repeat: "Loss on drying" 3 times in the last 30 days, in 3 batch/);
   });
 });
