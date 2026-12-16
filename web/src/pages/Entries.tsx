@@ -177,7 +177,6 @@ function EntryItem({ me, equipment, waiting, onBack, onDone }: { me: Me; equipme
           {[...status.blockers, ...status.warnings].map((b) => <span key={b} className="reason">{b}</span>)}
         </div>
       )}
-      {status && <UseCheck status={status} requalEveryMonths={equipment.requalificationFrequencyMonths} />}
       {error && <p className="error" role="alert">{error}</p>}
 
       {(openUse.length > 0 || openRepair.length > 0 || openOther.length > 0) && (
@@ -204,6 +203,8 @@ function EntryItem({ me, equipment, waiting, onBack, onDone }: { me: Me; equipme
         </section>
       )}
 
+      {/* Open work and verifications first (they are why the person scanned); the check before use above new entries. */}
+      {status && <UseCheck status={status} requalEveryMonths={equipment.requalificationFrequencyMonths} />}
       <section aria-label="New entry">
         <h2>New entry</h2>
         {types === null && <p className="muted">Loading…</p>}
