@@ -6,7 +6,8 @@
   "scripts": {
     "test": "node --test test/*.test.cjs",
     "use:lead": "node scripts/use-app.mjs lead",
-    "use:clear": "node scripts/use-app.mjs clear"
+    "use:clear": "node scripts/use-app.mjs clear",
+    "site": "node scripts/site-default.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.7.1",
