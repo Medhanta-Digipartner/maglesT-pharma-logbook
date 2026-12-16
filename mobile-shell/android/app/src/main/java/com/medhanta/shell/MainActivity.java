@@ -1,6 +1,7 @@
 package com.medhanta.shell;
 
 import android.app.Dialog;
+import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Message;
@@ -25,6 +26,8 @@ import com.getcapacitor.BridgeWebViewClient;
  * 2. Only https pages are opened inside the app; anything else goes to the phone's browser.
  * 3. Back: goes back in the page history; on the first page it returns to the start page (open again or change the
  *    site address) instead of closing the app.
+ * 4. Camera: the page's camera request (QR scan) is granted once Android's camera permission is (Capacitor asks it);
+ *    the camera picture plays without a tap and without the web view's grey "play" poster.
  */
 public class MainActivity extends BridgeActivity {
 
@@ -36,6 +39,8 @@ public class MainActivity extends BridgeActivity {
         WebSettings s = web.getSettings();
         s.setSupportMultipleWindows(true);
         s.setJavaScriptCanOpenWindowsAutomatically(true);
+        // The QR scan's camera picture plays without a tap (Capacitor sets this too; said here so it stays so).
+        s.setMediaPlaybackRequiresUserGesture(false);
         CookieManager.getInstance().setAcceptCookie(true);
 
         bridge.setWebViewClient(new BridgeWebViewClient(bridge) {
@@ -68,6 +73,12 @@ public class MainActivity extends BridgeActivity {
     private class SignWindows extends BridgeWebChromeClient {
         SignWindows(Bridge bridge) {
             super(bridge);
+        }
+
+        // No grey "play" poster on a video before its first frame (the QR scan's camera picture).
+        @Override
+        public Bitmap getDefaultVideoPoster() {
+            return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
         }
 
         @Override
