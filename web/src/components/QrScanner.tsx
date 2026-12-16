@@ -13,42 +13,94 @@ const loadJsQR = async (): Promise<JsQR> => {
   return typeof m.default === 'function' ? m.default : m.default.default;
 };
 
-/** The QR text in a photo of a label, or null. */
+/** The QR text in a photo of a label, or null. A phone photo is large and the label may be small in it: the photo is
+ *  read at a few sizes, whole and its middle part, until a code is found. */
 export async function readPhoto(file: Blob): Promise<string | null> {
   const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, 1280 / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  const ctx = canvas.getContext('2d')!;
-  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const Native = (window as unknown as { BarcodeDetector?: DetectorClass }).BarcodeDetector;
+  if (Native) {
+    const hit = (await new Native({ formats: ['qr_code'] }).detect(bitmap).catch(() => []))[0]?.rawValue;
+    if (hit) return hit;
+  }
   const jsQR = await loadJsQR();
-  return jsQR(img.data, img.width, img.height, { inversionAttempts: 'attemptBoth' })?.data ?? null;
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  const W = bitmap.width;
+  const H = bitmap.height;
+  for (const crop of [1, 0.6]) {
+    const cw = Math.round(W * crop);
+    const ch = Math.round(H * crop);
+    for (const longest of [1600, 1000, 640]) {
+      const scale = Math.min(1, longest / Math.max(cw, ch));
+      canvas.width = Math.round(cw * scale);
+      canvas.height = Math.round(ch * scale);
+      ctx.drawImage(bitmap, (W - cw) / 2, (H - ch) / 2, cw, ch, 0, 0, canvas.width, canvas.height);
+      const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const hit = jsQR(img.data, img.width, img.height, { inversionAttempts: 'attemptBoth' })?.data;
+      if (hit) return hit;
+    }
+  }
+  return null;
 }
+
+/** What the scan screen says when the camera cannot start, by the browser's error name (plain words, what to do). */
+export function cameraProblem(name: string | undefined, message = ''): string {
+  if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'PermissionDeniedError') {
+    return 'The camera is not allowed. Allow the camera in the phone\'s Settings (Apps, this app or the browser, Permissions), or search or pick the item below.';
+  }
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'OverconstrainedError') return 'No camera found on this device. Search or pick the item below.';
+  if (name === 'NotReadableError' || name === 'TrackStartError' || name === 'AbortError') return 'The camera is busy (another app may be using it). Close that app and try again, or search or pick the item below.';
+  if (name === 'NoCamera') return 'This browser cannot use the camera. Search or pick the item below.';
+  return `The camera cannot start${message ? ` (${message})` : ''}. Search or pick the item below.`;
+}
+
+// A transparent 1x1 picture: no grey "play" poster (Android WebView's default) before the first camera frame.
+const NO_POSTER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
 export function QrScanner({ onResult, onClose }: { onResult: (text: string) => void; onClose: () => void }) {
   const video = useRef<HTMLVideoElement>(null);
   const [error, setError] = useState('');
+  // The camera stream runs but the picture does not play by itself (a browser that wants a tap first).
+  const [needTap, setNeedTap] = useState(false);
+  const [live, setLive] = useState(false);
+  const [photoError, setPhotoError] = useState('');
   const photo = async (file: File | undefined) => {
     if (!file) return;
-    setError('');
+    setPhotoError('');
     const text = await readPhoto(file).catch(() => null);
-    if (text) onResult(text); else setError('No QR code found in the photo. Take it again, closer and straight on.');
+    if (text) onResult(text); else setPhotoError('No QR code found in the photo. Take it again with the label filling the middle of the picture, or search or pick the item below.');
   };
+  const tapToStart = () => { void video.current?.play().then(() => setNeedTap(false), () => {}); };
   useEffect(() => {
     let stream: MediaStream | null = null;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const camera = async () => {
+      try {
+        return await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+      } catch (e) {
+        // A camera that cannot meet the constraint: any camera will do.
+        if ((e as { name?: string }).name === 'OverconstrainedError') return navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        throw e;
+      }
+    };
     const start = async () => {
-      if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser cannot use the camera.');
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error('no camera'), { name: 'NoCamera' });
+      stream = await camera();
       if (stopped) return;
       const v = video.current!;
+      v.muted = true;
+      v.setAttribute('muted', '');
+      v.setAttribute('playsinline', '');
+      v.setAttribute('autoplay', '');
       v.srcObject = stream;
-      await v.play();
+      // play() refused (a browser that wants a tap first): the stream stays; a tap on the picture starts it.
+      await v.play().catch(() => setNeedTap(true));
+      // No picture after a few seconds: say so, with the other ways.
+      watchdog = setTimeout(() => { if (!stopped && v.videoWidth === 0) setNeedTap(true); }, 4000);
       const Native = (window as unknown as { BarcodeDetector?: DetectorClass }).BarcodeDetector;
       const detector = Native ? new Native({ formats: ['qr_code'] }) : null;
       const jsQR = detector ? null : await loadJsQR();
@@ -56,6 +108,7 @@ export function QrScanner({ onResult, onClose }: { onResult: (text: string) => v
         if (stopped) return;
         let found: string | null = null;
         if (v.videoWidth > 0) {
+          setLive(true);
           if (detector) {
             found = (await detector.detect(v).catch(() => []))[0]?.rawValue ?? null;
           } else if (jsQR && ctx) {
@@ -74,13 +127,12 @@ export function QrScanner({ onResult, onClose }: { onResult: (text: string) => v
       void tick();
     };
     start().catch((e: unknown) => {
-      const name = (e as { name?: string }).name;
-      setError(name === 'NotAllowedError' ? 'The camera is not allowed. Allow the camera for this site (or the app), or pick the item from the list.'
-        : name === 'NotFoundError' ? 'No camera found. Pick the item from the list.' : `The camera cannot start: ${(e as Error).message}`);
+      if (!stopped) setError(cameraProblem((e as { name?: string }).name, (e as Error).message));
     });
     return () => {
       stopped = true;
       clearTimeout(timer);
+      clearTimeout(watchdog);
       stream?.getTracks().forEach((t) => t.stop());
     };
   }, [onResult]);
@@ -88,12 +140,19 @@ export function QrScanner({ onResult, onClose }: { onResult: (text: string) => v
     <div className="overlay scanner" role="dialog" aria-modal="true" aria-label="Scan the QR label">
       <div className="card dialog">
         <h2>Scan the QR label</h2>
-        {error ? <p className="error" role="alert">{error}</p> : <p className="muted">Hold the item's QR label inside the frame.</p>}
-        <div className="scan-frame"><video ref={video} muted playsInline /></div>
+        {error ? <p className="error" role="alert">{error}</p>
+          : <p className="muted" role="status">{live ? 'Hold the item\'s QR label inside the frame.' : 'Starting the camera…'}</p>}
+        {!error && (
+          <div className="scan-frame">
+            <video ref={video} muted playsInline autoPlay poster={NO_POSTER} onPlaying={() => setNeedTap(false)} />
+            {needTap && !live && <button type="button" className="scan-tap" onClick={tapToStart}>Tap to start the camera</button>}
+          </div>
+        )}
+        {photoError && <p className="error" role="alert">{photoError}</p>}
+        <button type="button" className="primary big pick-instead" onClick={onClose}>Search or pick the item from the list</button>
         <label className="button big photo-btn">Take a photo of the label instead
           <input type="file" accept="image/*" capture="environment" className="visually-hidden" onChange={(e) => void photo(e.target.files?.[0])} />
         </label>
-        <div className="actions"><button type="button" className="big" onClick={onClose}>Cancel</button></div>
       </div>
     </div>
   );

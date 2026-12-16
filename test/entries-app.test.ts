@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { itemFromScan, orderItems } from '../web/src/pages/Entries.js';
+import { cameraProblem } from '../web/src/components/QrScanner.js';
 import { entryChoices } from '../web/src/pages/EquipmentPage.js';
 import { Login } from '../web/src/pages/Login.js';
 import { isEntriesPath } from '../web/src/App.js';
@@ -103,5 +104,17 @@ describe('Entries: sign-in comes back to /entries, installable as a phone app (D
     expect(m.start_url).toBe('/entries');
     expect(m.display).toBe('standalone');
     for (const i of m.icons) expect(existsSync(path.join(pub, i.src)), i.src).toBe(true);
+  });
+});
+
+describe('Entries: when the camera cannot start, the scan screen says why and what to do (D-109)', () => {
+  it('a refused camera points to the phone\'s Settings; busy, missing and other cameras say so; every case offers the list', () => {
+    expect(cameraProblem('NotAllowedError')).toContain('Allow the camera in the phone\'s Settings');
+    expect(cameraProblem('SecurityError')).toContain('not allowed');
+    expect(cameraProblem('NotFoundError')).toContain('No camera found');
+    expect(cameraProblem('NotReadableError')).toContain('busy');
+    expect(cameraProblem('NoCamera')).toContain('cannot use the camera');
+    expect(cameraProblem('TypeError', 'odd')).toContain('(odd)');
+    for (const n of ['NotAllowedError', 'NotFoundError', 'NotReadableError', 'NoCamera', 'TypeError']) expect(cameraProblem(n).toLowerCase()).toContain('search or pick the item');
   });
 });

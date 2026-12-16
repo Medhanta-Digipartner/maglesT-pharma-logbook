@@ -806,3 +806,12 @@ button.link.inline { padding: 0; min-height: 0; font-weight: inherit; }
 .scanner .scan-frame::after { content: ''; position: absolute; inset: 18%; border: 3px solid rgba(255, 255, 255, 0.9); border-radius: 12px; box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.25); }
 .photo-btn { display: flex; align-items: center; justify-content: center; min-height: 52px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--card);
   font-weight: 600; cursor: pointer; padding: 10px 14px; text-align: center; }
+/* D-109 scan screen (camera fixes, owner's phone test 16 Dec 2026): a tap starts a picture that does not play by itself;
+   the list is the first other way; a hint under the scan button for items without labels. */
+/* No blur behind the scan screen: some Android web views then show no camera picture. */
+.overlay.scanner { backdrop-filter: none; background: rgba(15, 23, 42, 0.7); }
+.scanner .scan-tap { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; border: 0; border-radius: 0; background: rgba(0, 0, 0, 0.55);
+  color: #fff; font-size: 1.1rem; font-weight: 650; }
+.scanner .pick-instead { justify-content: center; text-align: center; }
+.scanner .dialog > .big, .scanner .photo-btn { width: 100%; margin: 0; }
+.entries .no-label { margin: 0 0 8px; font-size: 0.92rem; }

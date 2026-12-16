@@ -48,6 +48,7 @@ export function Entries({ me }: { me: Me }) {
   const [openId, setOpenId] = useState<number | null>(null);
   const [search, setSearch] = useState('');
   const [scanning, setScanning] = useState(false);
+  const searchBox = useRef<HTMLInputElement>(null);
   const [miss, setMiss] = useState('');
   const [done, setDone] = useState<{ text: string; id: number } | null>(null);
   const isVerifier = can(me, 'entry.verify');
@@ -88,9 +89,10 @@ export function Entries({ me }: { me: Me }) {
     <>
       <h1>Make an entry</h1>
       <button className="primary big scan-btn" onClick={() => setScanning(true)}>Scan QR label</button>
-      {scanning && <QrScanner onResult={scanned} onClose={() => setScanning(false)} />}
+      {scanning && <QrScanner onResult={scanned} onClose={() => { setScanning(false); setTimeout(() => searchBox.current?.focus(), 0); }} />}
+      <p className="muted no-label">No label, or the camera does not work? Search by ID or name, or pick the item from the list below.</p>
       <form onSubmit={(e) => { e.preventDefault(); const id = itemFromScan(search, items); if (id !== null) { setSearch(''); open(id); } }}>
-        <input className="search big-input" value={search} onChange={(e) => { setSearch(e.target.value); setMiss(''); }}
+        <input ref={searchBox} className="search big-input" value={search} onChange={(e) => { setSearch(e.target.value); setMiss(''); }}
           placeholder="Search by ID, name or room" aria-label="Search by ID, name or room" />
       </form>
       {miss && <p className="error" role="alert">{miss}</p>}
