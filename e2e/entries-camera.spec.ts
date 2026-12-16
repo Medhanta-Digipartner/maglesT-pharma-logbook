@@ -12,12 +12,12 @@ const video = path.join(mkdtempSync(path.join(tmpdir(), 'qr-cam-')), 'label.y4m'
 writeFileSync(video, '');
 
 // A still picture of the QR code as a YUV4MPEG2 video (what Chromium's fake camera plays): black on white, centred.
-function writeLabel(text: string) {
-  const qr = QRCode.create(text, { errorCorrectionLevel: 'M' });
-  const n = qr.modules.size;
+function writeLabel(text: string | null) {
+  const qr = QRCode.create(text ?? 'x', { errorCorrectionLevel: 'M' });
+  const n = text === null ? 0 : qr.modules.size;
   const W = 640;
   const H = 480;
-  const cell = Math.floor((H - 80) / (n + 8));
+  const cell = Math.floor((H - 80) / (Math.max(n, 1) + 8));
   const x0 = Math.floor((W - cell * n) / 2);
   const y0 = Math.floor((H - cell * n) / 2);
   const y = Buffer.alloc(W * H, 255);
@@ -65,4 +65,38 @@ test('D-109: from the scan screen the list is one tap away, with the search box 
   await scan.getByRole('button', { name: 'Search or pick the item from the list' }).click();
   await expect(scan).toHaveCount(0);
   await expect(page.getByLabel('Search by ID, name or room')).toBeFocused();
+});
+
+test('D-109: the camera is asked for once; once it runs, nothing says "not allowed", and a stopped camera says so', async ({ page }) => {
+  // Owner's phone test (1.0.3 app): the picture showed for a second, then "The camera is not allowed" came back.
+  await page.addInitScript(() => {
+    const w = window as unknown as { cameraCalls: number };
+    w.cameraCalls = 0;
+    const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = (c) => { w.cameraCalls += 1; return real(c); };
+  });
+  writeLabel(null);
+  await signInToEntries(page, 'op1');
+  await page.getByRole('button', { name: 'Scan QR label' }).click();
+  const scan = page.getByRole('dialog', { name: 'Scan the QR label' });
+  await expect(scan.getByText('Hold the item\'s QR label inside the frame.')).toBeVisible({ timeout: 15000 });
+  await page.waitForTimeout(2500);
+  await expect(scan.getByRole('alert')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { cameraCalls: number }).cameraCalls)).toBe(1);
+  // The phone stops the camera (another app takes it, the screen turns off): said as it is, with the list.
+  await page.evaluate(() => ((document.querySelector('.scanner video') as HTMLVideoElement).srcObject as MediaStream).getVideoTracks()[0]!.dispatchEvent(new Event('ended')));
+  await expect(scan.getByRole('alert')).toContainText('The camera stopped (ended)');
+  await expect(scan.getByRole('alert')).not.toContainText('not allowed');
+  expect(await page.evaluate(() => (window as unknown as { cameraCalls: number }).cameraCalls)).toBe(1);
+});
+
+test('D-109: a refused camera says "not allowed" with the browser\'s own error name, and offers the list', async ({ page }) => {
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('Permission denied', 'NotAllowedError'));
+  });
+  await signInToEntries(page, 'op1');
+  await page.getByRole('button', { name: 'Scan QR label' }).click();
+  const scan = page.getByRole('dialog', { name: 'Scan the QR label' });
+  await expect(scan.getByRole('alert')).toContainText('The camera is not allowed (NotAllowedError)');
+  await expect(scan.getByRole('button', { name: 'Search or pick the item from the list' })).toBeVisible();
 });

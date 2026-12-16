@@ -43,15 +43,24 @@ export async function readPhoto(file: Blob): Promise<string | null> {
   return null;
 }
 
-/** What the scan screen says when the camera cannot start, by the browser's error name (plain words, what to do). */
+/** What the scan screen says when the camera cannot start, by the browser's error name (plain words, what to do).
+ *  The error's own name stays in brackets, so a phone test tells which case it is. */
 export function cameraProblem(name: string | undefined, message = ''): string {
+  const tag = name ? ` (${name})` : '';
   if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'PermissionDeniedError') {
-    return 'The camera is not allowed. Allow the camera in the phone\'s Settings (Apps, this app or the browser, Permissions), or search or pick the item below.';
+    return `The camera is not allowed${tag}. Allow the camera in the phone's Settings (Apps, this app or the browser, Permissions), or search or pick the item below.`;
   }
-  if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'OverconstrainedError') return 'No camera found on this device. Search or pick the item below.';
-  if (name === 'NotReadableError' || name === 'TrackStartError' || name === 'AbortError') return 'The camera is busy (another app may be using it). Close that app and try again, or search or pick the item below.';
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'OverconstrainedError') return `No camera found on this device${tag}. Search or pick the item below.`;
+  if (name === 'NotReadableError' || name === 'TrackStartError' || name === 'AbortError') return `The camera is busy${tag} (another app may be using it). Close that app and try again, or search or pick the item below.`;
   if (name === 'NoCamera') return 'This browser cannot use the camera. Search or pick the item below.';
-  return `The camera cannot start${message ? ` (${message})` : ''}. Search or pick the item below.`;
+  return `The camera cannot start (${name || 'Error'}${message ? `: ${message}` : ''}). Search or pick the item below.`;
+}
+
+/** What the scan screen says when something goes wrong AFTER the camera started: never "not allowed" (the camera
+ *  was allowed, or there would be no picture). */
+export function scanProblem(name: string | undefined, message = ''): string {
+  if (name === 'ended') return 'The camera stopped (ended). Close this screen and scan again, or search or pick the item below.';
+  return `The camera works, but reading the label stopped (${name || 'Error'}${message ? `: ${message}` : ''}). Close this screen and scan again, or search or pick the item below.`;
 }
 
 // A transparent 1x1 picture: no grey "play" poster (Android WebView's default) before the first camera frame.
@@ -71,26 +80,44 @@ export function QrScanner({ onResult, onClose }: { onResult: (text: string) => v
     if (text) onResult(text); else setPhotoError('No QR code found in the photo. Take it again with the label filling the middle of the picture, or search or pick the item below.');
   };
   const tapToStart = () => { void video.current?.play().then(() => setNeedTap(false), () => {}); };
+  // One camera stream per opening of this screen: the effect runs once (the latest onResult is read from a ref),
+  // so no re-render ever asks for the camera a second time.
+  const result = useRef(onResult);
+  result.current = onResult;
   useEffect(() => {
     let stream: MediaStream | null = null;
     let stopped = false;
+    // The camera stream runs: from here no problem is said as "not allowed".
+    let started = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let watchdog: ReturnType<typeof setTimeout> | undefined;
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const fail = (e: unknown) => {
+      if (stopped) return;
+      stopped = true;
+      clearTimeout(timer);
+      stream?.getTracks().forEach((t) => t.stop());
+      const name = (e as { name?: string } | null)?.name;
+      const message = (e as { message?: string } | null)?.message ?? '';
+      setError(started ? scanProblem(name, message) : cameraProblem(name, message));
+    };
     const camera = async () => {
       try {
         return await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
       } catch (e) {
-        // A camera that cannot meet the constraint: any camera will do.
-        if ((e as { name?: string }).name === 'OverconstrainedError') return navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        // No camera meets the "back camera" wish: any camera will do. Only for these two; never after a stream runs.
+        const name = (e as { name?: string }).name;
+        if (name === 'OverconstrainedError' || name === 'NotFoundError') return navigator.mediaDevices.getUserMedia({ video: true, audio: false });
         throw e;
       }
     };
     const start = async () => {
       if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error('no camera'), { name: 'NoCamera' });
       stream = await camera();
-      if (stopped) return;
+      if (stopped) { stream.getTracks().forEach((t) => t.stop()); return; }
+      started = true;
+      stream.getVideoTracks()[0]?.addEventListener('ended', () => fail({ name: 'ended' }));
       const v = video.current!;
       v.muted = true;
       v.setAttribute('muted', '');
@@ -102,40 +129,45 @@ export function QrScanner({ onResult, onClose }: { onResult: (text: string) => v
       // No picture after a few seconds: say so, with the other ways.
       watchdog = setTimeout(() => { if (!stopped && v.videoWidth === 0) setNeedTap(true); }, 4000);
       const Native = (window as unknown as { BarcodeDetector?: DetectorClass }).BarcodeDetector;
-      const detector = Native ? new Native({ formats: ['qr_code'] }) : null;
-      const jsQR = detector ? null : await loadJsQR();
+      let detector: Detector | null = null;
+      try { detector = Native ? new Native({ formats: ['qr_code'] }) : null; } catch { detector = null; }
+      let jsQR: JsQR | null = null;
+      const read = async (): Promise<string | null> => {
+        if (detector) {
+          const hits = await detector.detect(v).catch(() => null);
+          if (hits) return hits[0]?.rawValue ?? null;
+          detector = null; // this phone's own reader does not work: jsQR from now on
+        }
+        jsQR ??= await loadJsQR();
+        if (!ctx) return null;
+        // A smaller frame is enough for a label held at arm's length and keeps a slow phone responsive.
+        const scale = Math.min(1, 640 / v.videoWidth);
+        canvas.width = Math.round(v.videoWidth * scale);
+        canvas.height = Math.round(v.videoHeight * scale);
+        ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+        const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        return jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' })?.data ?? null;
+      };
       const tick = async () => {
         if (stopped) return;
         let found: string | null = null;
         if (v.videoWidth > 0) {
           setLive(true);
-          if (detector) {
-            found = (await detector.detect(v).catch(() => []))[0]?.rawValue ?? null;
-          } else if (jsQR && ctx) {
-            // A smaller frame is enough for a label held at arm's length and keeps a slow phone responsive.
-            const scale = Math.min(1, 640 / v.videoWidth);
-            canvas.width = Math.round(v.videoWidth * scale);
-            canvas.height = Math.round(v.videoHeight * scale);
-            ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
-            const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-            found = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' })?.data ?? null;
-          }
+          found = await read();
         }
-        if (found && !stopped) { stopped = true; onResult(found); return; }
-        timer = setTimeout(() => void tick(), 200);
+        if (found && !stopped) { stopped = true; result.current(found); return; }
+        if (!stopped) timer = setTimeout(() => void tick().catch(fail), 200);
       };
-      void tick();
+      await tick();
     };
-    start().catch((e: unknown) => {
-      if (!stopped) setError(cameraProblem((e as { name?: string }).name, (e as Error).message));
-    });
+    start().catch(fail);
     return () => {
       stopped = true;
       clearTimeout(timer);
       clearTimeout(watchdog);
       stream?.getTracks().forEach((t) => t.stop());
     };
-  }, [onResult]);
+  }, []);
   return (
     <div className="overlay scanner" role="dialog" aria-modal="true" aria-label="Scan the QR label">
       <div className="card dialog">

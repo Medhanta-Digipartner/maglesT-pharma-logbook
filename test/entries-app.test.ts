@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { itemFromScan, orderItems } from '../web/src/pages/Entries.js';
-import { cameraProblem } from '../web/src/components/QrScanner.js';
+import { cameraProblem, scanProblem } from '../web/src/components/QrScanner.js';
 import { entryChoices } from '../web/src/pages/EquipmentPage.js';
 import { Login } from '../web/src/pages/Login.js';
 import { isEntriesPath } from '../web/src/App.js';
@@ -114,7 +114,16 @@ describe('Entries: when the camera cannot start, the scan screen says why and wh
     expect(cameraProblem('NotFoundError')).toContain('No camera found');
     expect(cameraProblem('NotReadableError')).toContain('busy');
     expect(cameraProblem('NoCamera')).toContain('cannot use the camera');
-    expect(cameraProblem('TypeError', 'odd')).toContain('(odd)');
+    expect(cameraProblem('TypeError', 'odd')).toContain('(TypeError: odd)');
+    // The real error name is shown, so a phone test tells which case it is.
+    expect(cameraProblem('NotAllowedError')).toContain('(NotAllowedError)');
+    // After the camera started, nothing reads as "not allowed".
+    for (const n of ['NotAllowedError', 'SecurityError', 'ended', undefined]) {
+      expect(scanProblem(n, 'x').toLowerCase()).not.toContain('not allowed');
+      expect(scanProblem(n).toLowerCase()).toContain('search or pick the item');
+    }
+    expect(scanProblem('SecurityError', 'tainted')).toContain('(SecurityError: tainted)');
+    expect(scanProblem('ended')).toContain('camera stopped');
     for (const n of ['NotAllowedError', 'NotFoundError', 'NotReadableError', 'NoCamera', 'TypeError']) expect(cameraProblem(n).toLowerCase()).toContain('search or pick the item');
   });
 });
