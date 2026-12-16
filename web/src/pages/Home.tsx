@@ -288,7 +288,7 @@ function OnTime({ c }: { c: Compliance | null }) {
   const color = (p: number | null) => (p === null ? C.grey : p >= 95 ? C.ready : p >= 85 ? C.due : C.over);
   return (
     <section className="dash-panel" aria-label="On-time completion">
-      <div className="panel-head"><h2>On-time logbook completion</h2><span className="muted">scheduled activities done before their deadline, last {nDays(c.days)}</span></div>
+      <div className="panel-head"><h2>On-time logbook completion</h2><span className="muted">scheduled activities done before their deadline and verified, last {nDays(c.days)}</span></div>
       <div className="ontime">
         <div className="ontime-big"><Gauge value={c.percent} color={color(c.percent)} /><small>{c.onTime} of {c.total} on time</small></div>
         <div className="ontime-rows">
@@ -300,7 +300,7 @@ function OnTime({ c }: { c: Compliance | null }) {
             </div>); })}
         </div>
       </div>
-      <p className="formula muted">On time ÷ all that fell due × 100. A missed limit counts against it, even if the activity was done later.</p>
+      <p className="formula muted">On time ÷ all that fell due × 100. An activity counts once it is verified (where verification applies). A missed limit counts against it, even if the activity was done later.</p>
     </section>
   );
 }

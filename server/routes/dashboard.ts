@@ -22,6 +22,12 @@ const DONE_SQL = `case when e.logbook_type in ('equipment_cleaning', 'area_clean
   when e.logbook_type = 'calibration' then 'calibration' when e.logbook_type = 'requalification' then 'requalification' end`;
 const TYPE_LABEL: Record<string, string> = Object.fromEntries(LOGBOOK_TYPES.map((t) => [t.key, t.label]));
 
+/** D-111: true when the entry needs no second-person verification, or has been verified. */
+function verifiedSql(sql: Sql, always: string[]) {
+  return sql`(not (e.logbook_type = any(${always}) or coalesce((s.settings->>'verificationRequired')::boolean, false))
+    or exists (select 1 from signatures g where g.object_type = 'entry' and g.object_id = e.id and g.meaning = 'verified'))`;
+}
+
 /** The department of an item: the area of its room (master data), or the room's own area. */
 function departments(items: LogbookItem[]) {
   const roomArea = new Map(items.filter((i) => i.kind === 'area').map((i) => [i.code, i.area ?? null]));
@@ -33,15 +39,18 @@ export function dashboardRoutes(app: FastifyInstance, sql: Sql) {
 
   app.get('/api/dashboard/compliance', anyUser, async () => {
     const since = new Date(Date.now() - COMPLIANCE_DAYS * 86_400_000);
+    // Owner 16 Dec (D-111): an activity counts only once it is verified, where its type or settings need verification.
+    const always = LOGBOOK_TYPES.filter((t) => t.alwaysVerified).map((t) => t.key);
     const done = await sql<{ g: Group; n: number }[]>`
-      select ${sql.unsafe(DONE_SQL)} as g, count(*)::int as n from entries e
+      select ${sql.unsafe(DONE_SQL)} as g, count(*)::int as n from entries e left join logbook_settings s on s.id = e.settings_id
       where not exists (select 1 from entries x where x.supersedes = e.id)
         and coalesce(e.activity_end, e.activity_start) >= ${since} and ${sql.unsafe(DONE_SQL)} is not null
+        and ${verifiedSql(sql, always)}
       group by 1`;
     // Limits missed in the period, and whether the activity was done afterwards (late) or is still open.
     const missed = await sql<{ kind: string; late_done: boolean }[]>`
-      select o.kind, exists (select 1 from entries e where e.equipment_id = o.equipment_id
-        and not exists (select 1 from entries x where x.supersedes = e.id)
+      select o.kind, exists (select 1 from entries e left join logbook_settings s on s.id = e.settings_id where e.equipment_id = o.equipment_id
+        and not exists (select 1 from entries x where x.supersedes = e.id) and ${verifiedSql(sql, always)}
         and ${sql.unsafe(DONE_SQL)} = (case when o.kind in ('dirty_hold', 'clean_hold', 'frequency') then 'cleaning' else o.kind end)
         and coalesce(e.activity_end, e.activity_start) > o.due_at) as late_done
       from overdue_events o where o.due_at >= ${since}`;

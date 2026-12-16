@@ -23,8 +23,16 @@ describe('dashboard (owner 2026-11-13, D-41)', () => {
   it('LB-06: on-time completion counts activities done against those that fell due; a missed limit counts against it', async () => {
     const id = await addItem(t, { code: 'DB-1', cleanHoldHours: 72 });
     const clean = async () => (await call(t.app, c.op1!, 'POST', `/api/equipment/${id}/entries`, { logbookType: 'equipment_cleaning', activityStart: now(), data: { cleaningType: 'major', checklist: {} }, signature: sig('op1') })).json().id;
-    await clean(); await clean();
+    const verify = async (e: number) => {
+      const v = (await call(t.app, c.qa!, 'GET', `/api/entries/${e}/versions`)).json().find((x: { id: number }) => x.id === e);
+      expect((await call(t.app, c.sup1!, 'POST', `/api/entries/${e}/verify`, { ...sig('sup1'), contentHash: v.contentHash })).statusCode).toBe(200);
+    };
+    const a = await clean(), b = await clean();
+    // D-111: cleaning needs verification: not counted until verified.
     let r = (await call(t.app, c.op1!, 'GET', '/api/dashboard/compliance')).json();
+    expect(r.byKind.cleaning).toMatchObject({ total: 0, onTime: 0 });
+    await verify(a); await verify(b);
+    r = (await call(t.app, c.op1!, 'GET', '/api/dashboard/compliance')).json();
     expect(r.byKind.cleaning).toMatchObject({ total: 2, onTime: 2, missed: 0, percent: 100 });
     // A missed clean hold before the last cleaning: done late (still counted once, not on time).
     await t.owner`insert into overdue_events (equipment_id, kind, due_at, code, name, item_kind, title, description, immediate_action, impact_notes)
