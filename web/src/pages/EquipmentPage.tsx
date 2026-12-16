@@ -56,6 +56,22 @@ const APPLIES: Record<string, Equipment['kind'][]> = {
   room_move: ['equipment', 'instrument'],
 };
 
+// What can be recorded on an item: the types switched on for it (approved settings in force, the item's kind, sterile
+// types only on sterile items) and, of those, only what this person's codes record (S11). The Logbook page and the
+// phone Entries screen (D-109) both use this one rule.
+export function entryChoices(equipment: Pick<Equipment, 'kind' | 'sterile'>, types: LogbookTypeInfo[]) {
+  const inForce = new Map<string, Settings>();
+  for (const t of types) {
+    const v = t.versions.find((x) => x.status === 'in force');
+    if (v?.settings.enabled) inForce.set(t.key, v.settings);
+  }
+  const switchedOn = CORE_TYPES.filter((k) => APPLIES[k]!.includes(equipment.kind) && inForce.has(k) && (!STERILE_TYPES.has(k) || equipment.sterile));
+  const mayRecord = (k: string) => types.find((t) => t.key === k)?.mayRecord ?? false;
+  const available = switchedOn.filter(mayRecord);
+  const activities = ACTIVITIES.filter((a) => available.includes(a.type));
+  return { inForce, switchedOn, mayRecord, activities };
+}
+
 // Equipment list, then one equipment item's logbook (FRS screen 2).
 export function EquipmentPage({ me, openId }: { me: Me; openId?: number }) {
   const [items, setItems] = useState<Equipment[]>([]);
@@ -162,19 +178,7 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
     void api<Product[]>('GET', '/api/products').then(setProducts);
   }, [equipment.id]);
 
-  const inForce = useMemo(() => {
-    const m = new Map<string, Settings>();
-    for (const t of types) {
-      const v = t.versions.find((x) => x.status === 'in force');
-      if (v?.settings.enabled) m.set(t.key, v.settings);
-    }
-    return m;
-  }, [types]);
-  const switchedOn = CORE_TYPES.filter((k) => APPLIES[k]!.includes(equipment.kind) && inForce.has(k) && (!STERILE_TYPES.has(k) || equipment.sterile));
-  // Only what the server accepts from this user: only the types this person's codes record (S11).
-  const mayRecord = (k: string) => types.find((t) => t.key === k)?.mayRecord ?? false;
-  const available = switchedOn.filter(mayRecord);
-  const activities = ACTIVITIES.filter((a) => available.includes(a.type));
+  const { inForce, switchedOn, mayRecord, activities } = useMemo(() => entryChoices(equipment, types), [equipment, types]);
   const productName = (id: number | null) => { const p = products.find((x) => x.id === id); return p ? `${p.code} · ${p.name}` : ''; };
   const isVerifier = can(me, 'entry.verify');
 

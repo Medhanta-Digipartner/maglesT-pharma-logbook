@@ -8,6 +8,7 @@ import { EquipmentPage } from './pages/EquipmentPage.js';
 import { Breakdowns } from './pages/Breakdowns.js';
 import { WorkOrders } from './pages/WorkOrders.js';
 import { MachineDataPage } from './pages/Maintenance.js';
+import { Entries } from './pages/Entries.js';
 import { setServerTime } from './clock.js';
 import { onSessionEnd, remember, returnAfterSignIn } from './session.js';
 
@@ -15,6 +16,26 @@ type Page = 'home' | 'masterdata' | 'settings' | 'equipment' | 'breakdowns' | 'w
 const PAGES: Page[] = ['home', 'masterdata', 'settings', 'equipment', 'breakdowns', 'workorders', 'machinedata'];
 // P-12: the page a session ended on is kept in the hash (#page=…), so signing in comes back to it.
 const hashPage = () => PAGES.find((p) => p === /(?:^#|&)page=(\w+)/.exec(window.location.hash)?.[1]);
+// D-109: /entries is the toned-down phone screen (scan, record, sign); every other path is the full Logbook.
+export const isEntriesPath = (path: string) => /^\/entries\/?$/.test(path);
+const ENTRIES = typeof window !== 'undefined' && isEntriesPath(window.location.pathname);
+
+// D-109: /entries installs as a home-screen app (Android, iPhone): its own manifest and the iPhone web-app tags, added
+// only on this page so the full Logbook is not offered as the installed app.
+function installableEntries() {
+  const add = (tag: string, attrs: Record<string, string>) => {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    document.head.appendChild(el);
+  };
+  add('link', { rel: 'manifest', href: '/entries.webmanifest' });
+  add('meta', { name: 'apple-mobile-web-app-capable', content: 'yes' });
+  add('meta', { name: 'mobile-web-app-capable', content: 'yes' });
+  add('meta', { name: 'apple-mobile-web-app-status-bar-style', content: 'default' });
+  add('meta', { name: 'apple-mobile-web-app-title', content: 'LEAD Entries' });
+  document.title = 'LEAD Entries';
+}
+if (ENTRIES) installableEntries();
 
 export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
@@ -58,6 +79,19 @@ export function App() {
     void api<{ mode: string }>('GET', '/api/maintenance/model').then((m) => setOwnData(m.mode === 'own'), () => {});
   }, [me]);
   const banner = simulated && <div className="sim-banner" role="note">Simulated demo data · fictional plant</div>;
+  // D-109 app lock: on the phone screen the session is checked when the app comes back to the front and every minute
+  // (as a background call, so it never keeps an idle session alive): once the platform session has ended, it shows
+  // Sign in.
+  useEffect(() => {
+    if (!ENTRIES) return;
+    const check = () => {
+      if (document.visibilityState !== 'visible') return;
+      void api<{ me: Me | null }>('GET', '/api/session', undefined, true).then((r) => { if (!r.me) { setEnded(true); setMe(null); } }, () => {});
+    };
+    const timer = setInterval(check, 60_000);
+    document.addEventListener('visibilitychange', check);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', check); };
+  }, []);
 
   // The scanned item is now open in state: drop #open= from the URL so a later navigation or reload stays clean.
   useEffect(() => {
@@ -96,7 +130,7 @@ export function App() {
   }, [page]);
 
   if (me === undefined) return <>{banner}<main className="page">Loading…</main></>;
-  if (me === null) return <>{banner}<Login ended={ended} /></>;
+  if (me === null) return <>{banner}<Login ended={ended} next={ENTRIES ? '/entries' : undefined} /></>;
 
   // Ends the core session too (shared terminals): the browser goes to core's sign-out page.
   const logout = async () => {
@@ -104,6 +138,21 @@ export function App() {
     setMe(null);
     if (r.logoutUrl) window.location.assign(r.logoutUrl);
   };
+
+  if (ENTRIES) {
+    return (
+      <div className="entries">
+        {banner}
+        <header className="bar">
+          <span className="brand"><img src="/brand/lead-mark.svg" alt="" /><span><b>LEAD Entries</b></span></span>
+          <span className="who">{me.fullName}<button className="link" onClick={logout}>Log out</button></span>
+        </header>
+        <main className="page">
+          <Entries me={me} />
+        </main>
+      </div>
+    );
+  }
 
   return (
     <>

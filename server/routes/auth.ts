@@ -15,7 +15,8 @@ import { MEANINGS, makeProof } from '../signatures.js';
 const PENDING_COOKIE = 'signon';
 // D-91: where to send the browser after a QR-scan sign-in; only a same-origin item link /e/<token> is allowed.
 const NEXT_COOKIE = 'signon_next';
-const SAFE_NEXT = /^\/e\/[A-Za-z0-9_-]{16,128}$/;
+// D-109: the phone Entries screen (/entries) is the other page a sign-in may come back to.
+const SAFE_NEXT = /^\/(?:e\/[A-Za-z0-9_-]{16,128}|entries)$/;
 // MED-01: the pending sign-on is HMAC-signed with the proof key, so its start time cannot be forged, and a password
 // entered more than 2 minutes ago does not make a signature.
 const SIGN_MAX_AGE_MS = 120_000;
@@ -49,7 +50,7 @@ export function authRoutes(app: FastifyInstance, sql: Sql, signOn: SignOn) {
     // Lax: the cookie must come back on core's top-level redirect to /cb.
     void reply.setCookie(PENDING_COOKIE, sealPending(app.proofKey, `${state}.${verifier}`), { path: '/cb', httpOnly: true, sameSite: 'lax', secure: app.cookieSecure, maxAge: PENDING_SECONDS });
     // D-91: a QR scan of a signed-out person comes here with ?next=/e/<token>; /cb sends the browser back there after
-    // sign-in. Only an /e/<token> link is honoured (a same-origin item link, so this is never an open redirect).
+    // sign-in. Only an /e/<token> link or /entries (D-109) is honoured (same-origin paths, so never an open redirect).
     if (q.next && SAFE_NEXT.test(q.next)) {
       void reply.setCookie(NEXT_COOKIE, q.next, { path: '/cb', httpOnly: true, sameSite: 'lax', secure: app.cookieSecure, maxAge: PENDING_SECONDS });
     }

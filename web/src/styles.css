@@ -761,3 +761,48 @@ button.link.inline { padding: 0; min-height: 0; font-weight: inherit; }
 @media (max-width: 700px) { .ab-explain dl { grid-template-columns: 1fr; } .drawer { padding: 16px 14px; } }
 .drawer-item { display: block; width: 100%; text-align: left; background: none; border: 0; box-shadow: none; padding: 4px 0; min-height: 0; color: var(--text, inherit); font-weight: 600; cursor: pointer; }
 .drawer-item .muted { font-weight: 400; } .drawer-list { list-style: none; padding: 0; }
+
+/* D-109 Entries: the phone screen. One column, big touch targets (gloves), the full Logbook's colours; white text sits
+   on the darker brand orange (4.98:1) and links use it too, so every text keeps a contrast of at least 4.5:1. */
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.entries .page { max-width: 560px; padding: 16px 14px 40px; }
+.entries .bar { flex-wrap: nowrap; justify-content: space-between; padding: 8px 14px 11px; }
+.entries .bar .who { font-size: 0.85rem; flex-wrap: wrap; justify-content: flex-end; text-align: right; gap: 0 8px; }
+.entries h1 { font-size: 1.4rem; margin: 6px 0 12px; }
+.entries h2 { font-size: 1.05rem; margin: 18px 0 8px; }
+.entries button.primary, .entries a.button.primary { background: var(--brand-dark); border-color: var(--brand-dark); }
+.entries button.primary:hover { background: #b93a08; border-color: #b93a08; }
+.entries .link.dark { color: var(--brand-dark); }
+.entries button.big, .entries .button.big { width: 100%; min-height: 56px; font-size: 1.05rem; font-weight: 650; margin: 0 0 10px; text-align: left; justify-content: flex-start; padding: 12px 16px; }
+.entries .scan-btn { justify-content: center; text-align: center; min-height: 64px; font-size: 1.15rem; }
+.entries .big-input { max-width: none; min-height: 52px; font-size: 1.05rem; margin: 4px 0 6px; }
+.entries .big-link { min-height: 48px; font-size: 1rem; }
+.entries .pick { width: 100%; display: grid; gap: 2px; justify-items: start; justify-content: stretch; text-align: left; padding: 12px 14px; margin: 0 0 8px; min-height: 64px;
+  border-left: 5px solid var(--line-strong); border-radius: var(--radius); background: var(--card); }
+.entries .pick strong { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.entries .pick.state-clean, .entries .pick.state-available { border-left-color: var(--ok); }
+.entries .pick.state-in_use, .entries .pick.state-in_change_over { border-left-color: var(--info); }
+.entries .pick.state-dirty, .entries .pick.state-clean_expired { border-left-color: #e8b400; }
+.entries .pick[class*='overdue'], .entries .pick[class*='expired'], .entries .pick.state-out_of_service, .entries .pick.state-not_calibrated,
+  .entries .pick.state-calibration_failed, .entries .pick.state-not_qualified, .entries .pick.state-requalification_needed { border-left-color: var(--bad); }
+.entries .waiting { background: var(--warn-soft); border: 1px solid #f0d98a; border-radius: var(--radius); padding: 4px 12px 6px; margin: 12px 0; }
+.entries .waiting .pick { border-left-color: var(--warn); }
+.entries button.verify { border-color: var(--warn); background: var(--warn-soft); color: var(--fg); }
+.entries .activity-grid { display: grid; grid-template-columns: 1fr; gap: 0; }
+.entries .use-check { grid-template-columns: 1fr; }
+.entries .statusbar { padding: 10px 12px; margin: 4px 0 12px; }
+.entries-done { text-align: center; justify-items: center; margin-top: 24px; }
+.entries-done .done-tick { font-size: 3rem; line-height: 1; margin: 0; color: var(--ok); }
+.entries-done h1 { margin: 0; }
+.entries-done button.big { justify-content: center; text-align: center; }
+/* Dialogs (the entry form, signing) fill the phone screen. */
+@media (max-width: 640px) {
+  .entries .overlay { padding: 0; align-items: stretch; }
+  .entries .overlay .dialog { max-width: none; max-height: none; height: 100%; border-radius: 0; padding: 18px 14px 28px; align-content: start; }
+  .entries .overlay .actions button { min-height: 52px; flex: 1 1 40%; }
+}
+.scanner .scan-frame { position: relative; width: 100%; aspect-ratio: 1; background: #111; border-radius: 12px; overflow: hidden; }
+.scanner video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.scanner .scan-frame::after { content: ''; position: absolute; inset: 18%; border: 3px solid rgba(255, 255, 255, 0.9); border-radius: 12px; box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.25); }
+.photo-btn { display: flex; align-items: center; justify-content: center; min-height: 52px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--card);
+  font-weight: 600; cursor: pointer; padding: 10px 14px; text-align: center; }
