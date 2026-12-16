@@ -11,7 +11,10 @@ import android.webkit.ValueCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.core.content.ContextCompat;
+import android.widget.Toast;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Bundle;
@@ -44,23 +47,29 @@ import com.getcapacitor.BridgeWebViewClient;
  */
 public class MainActivity extends BridgeActivity {
 
-    // What to do once Android answers the camera question (one question at a time).
-    private Runnable onCameraYes;
-    private Runnable onCameraNo;
+    /** One wait for Android's camera answer: what to do on yes and on no; the page's request it is for, if any. */
+    private static final class Waiting {
+        final Runnable yes;
+        final Runnable no;
+        final PermissionRequest request;
+        Waiting(Runnable yes, Runnable no, PermissionRequest request) {
+            this.yes = yes;
+            this.no = no;
+            this.request = request;
+        }
+    }
+
+    // Everything waiting for Android's camera answer. A second request while the question is open waits too:
+    // it never cancels the first (each one is answered once, all with the same answer).
+    private final List<Waiting> waiting = new ArrayList<>();
     private final ActivityResultLauncher<String> cameraQuestion = registerForActivityResult(
         new ActivityResultContracts.RequestPermission(),
         (granted) -> {
-            Runnable yes = onCameraYes;
-            Runnable no = onCameraNo;
-            onCameraYes = null;
-            onCameraNo = null;
-            if (granted) {
-                if (yes != null) yes.run();
-            } else {
-                if (no != null) no.run();
-                // No question was shown, or "Don't allow" again: Android will not ask any more; Settings can.
-                if (!shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) offerSettings();
-            }
+            List<Waiting> all = new ArrayList<>(waiting);
+            waiting.clear();
+            for (Waiting w : all) (granted ? w.yes : w.no).run();
+            // No question was shown, or "Don't allow" again: Android will not ask any more; Settings can.
+            if (!granted && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) offerSettings();
         }
     );
 
@@ -68,16 +77,15 @@ public class MainActivity extends BridgeActivity {
         return ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
     }
 
-    /** Runs yes once the camera is allowed (asking Android first if needed), else no. */
-    private void withCamera(Runnable yes, Runnable no) {
+    /** Runs yes once the camera is allowed (at once when it already is; else after Android's question), else no. */
+    private void withCamera(Runnable yes, Runnable no, PermissionRequest request) {
         if (cameraAllowed()) {
             yes.run();
             return;
         }
-        if (onCameraNo != null) onCameraNo.run();
-        onCameraYes = yes;
-        onCameraNo = no;
-        cameraQuestion.launch(Manifest.permission.CAMERA);
+        boolean asking = !waiting.isEmpty();
+        waiting.add(new Waiting(yes, no, request));
+        if (!asking) cameraQuestion.launch(Manifest.permission.CAMERA);
     }
 
     private void offerSettings() {
@@ -145,17 +153,22 @@ public class MainActivity extends BridgeActivity {
             String page = getBridge().getWebView().getUrl();
             String pageHost = page == null ? null : Uri.parse(page).getHost();
             if (!video || origin == null || !"https".equals(origin.getScheme()) || pageHost == null || !pageHost.equals(origin.getHost())) {
+                // Said on screen for now (phone tests): a camera request this app does not answer itself.
+                if (video) Toast.makeText(MainActivity.this, "Camera request from " + origin + " (page " + pageHost + ") left to Capacitor", Toast.LENGTH_LONG).show();
                 super.onPermissionRequest(request);
                 return;
             }
+            // Granted here and nowhere else: Capacitor's own handler is not called for it (it would refuse a site
+            // that is not the app's own start page).
             final String[] camera = { PermissionRequest.RESOURCE_VIDEO_CAPTURE };
-            withCamera(() -> request.grant(camera), request::deny);
+            withCamera(() -> request.grant(camera), request::deny, request);
         }
 
+        // The page gave up its request (closed the scan screen) while Android's question was open: only that one is
+        // dropped; anything else waiting still gets the answer.
         @Override
         public void onPermissionRequestCanceled(PermissionRequest request) {
-            onCameraYes = null;
-            onCameraNo = null;
+            waiting.removeIf(w -> w.request == request);
             super.onPermissionRequestCanceled(request);
         }
 
@@ -163,7 +176,7 @@ public class MainActivity extends BridgeActivity {
         @Override
         public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> callback, FileChooserParams params) {
             if (params.isCaptureEnabled() && !cameraAllowed()) {
-                withCamera(() -> super.onShowFileChooser(webView, callback, params), () -> callback.onReceiveValue(null));
+                withCamera(() -> super.onShowFileChooser(webView, callback, params), () -> callback.onReceiveValue(null), null);
                 return true;
             }
             return super.onShowFileChooser(webView, callback, params);
