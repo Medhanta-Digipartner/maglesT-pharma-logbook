@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light" />
+  <title>Medhanta</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main>
+    <header><img id="icon" alt="" width="72" height="72" /><h1 id="name">Medhanta</h1><p id="what" class="muted"></p></header>
+    <section id="setup" hidden>
+      <form id="setup-form" novalidate>
+        <label for="base">Your Medhanta site address</label>
+        <input id="base" type="url" inputmode="url" autocomplete="url" autocapitalize="off" spellcheck="false" placeholder="https://plant.example.com" required />
+        <p class="muted">Ask your administrator. It is the address of your site, without a page: the app opens its own page on it.</p>
+        <p id="error" class="error" role="alert"></p>
+        <button id="go" class="primary" type="submit">Continue</button>
+      </form>
+    </section>
+    <section id="menu" hidden>
+      <p class="muted">Site</p>
+      <p id="current" class="strong"></p>
+      <p class="muted small">Opens <span id="page"></span></p>
+      <button id="open" class="primary" type="button">Open</button>
+      <button id="change" type="button">Change the site address</button>
+    </section>
+  </main>
+  <script src="apps.js"></script>
+  <script src="flavor.js"></script>
+  <script src="site.js"></script>
+  <script src="start.js"></script>
+</body>
+</html>

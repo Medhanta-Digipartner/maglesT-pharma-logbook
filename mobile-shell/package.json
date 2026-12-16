@@ -1,0 +1,19 @@
+{
+  "name": "medhanta-mobile-shell",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Thin Android / iPhone shells around Medhanta phone pages: LEAD Entries (/entries) and CLEAR Audit (/field)",
+  "scripts": {
+    "test": "node --test test/*.test.cjs",
+    "use:lead": "node scripts/use-app.mjs lead",
+    "use:clear": "node scripts/use-app.mjs clear"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.7.1",
+    "@capacitor/core": "^8.7.1",
+    "@capacitor/ios": "^8.7.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.7.1"
+  }
+}
