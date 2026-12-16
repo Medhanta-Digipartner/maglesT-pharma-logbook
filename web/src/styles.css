@@ -677,6 +677,41 @@ table.register td:last-child, table.register th:last-child { padding-right: 16px
 .wear-chart .series { fill: none; stroke: var(--info); stroke-width: 1.6; }
 .wear-chart .forecast { fill: none; stroke: var(--brand); stroke-width: 1.6; stroke-dasharray: 5 4; }
 .wear-chart .threshold { stroke: var(--bad); stroke-width: 1.2; stroke-dasharray: 3 3; }
+/* D-108: the chart of each recommendation (Predictive maintenance tab). Drawn at the card's own width. */
+.pdm-chart { width: 100%; margin: 8px 0 4px; }
+.pdm-chart svg.wear-chart { display: block; max-width: 100%; }
+.pdm-chart .tick { font-size: 12px; }
+.pdm-chart .tick.ok { fill: var(--ok); }
+.pdm-chart .tick.warn { fill: var(--warn); font-weight: 600; }
+.pdm-chart .series.figures { stroke-dasharray: 2 3; }
+.pdm-chart .baseline { stroke: var(--ok); stroke-width: 1.2; stroke-dasharray: 6 4; }
+.pdm-chart .range { fill: var(--brand); fill-opacity: 0.12; stroke: none; }
+.pdm-chart .today-line { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 3; }
+.pdm-chart .due-line { stroke: var(--warn); stroke-width: 1.4; }
+.pdm-chart .onset { stroke: var(--fg); stroke-width: 1.5; }
+.pdm-chart .reach { fill: var(--card); stroke: var(--brand-dark); stroke-width: 2; }
+.pdm-chart .now-pt { fill: var(--info); stroke: var(--card); stroke-width: 1.5; }
+.pdm-chart .gap { fill: none; stroke: var(--muted); stroke-width: 1; }
+.pdm-chart .gap.next { stroke: var(--bad); stroke-dasharray: 4 3; }
+.pdm-chart .ev-same { fill: var(--bad); stroke: var(--card); stroke-width: 1.5; }
+.pdm-chart .ev-other { fill: var(--muted); stroke: var(--card); stroke-width: 1.5; }
+.pdm-chart .ev-work { fill: var(--info); stroke: var(--card); stroke-width: 1.5; }
+.pdm-chart .ev-next { fill: var(--card); stroke: var(--bad); stroke-width: 2; stroke-dasharray: 3 2; }
+.pdm-legend { margin: 4px 0; line-height: 1.8; }
+.pdm-legend .sw { display: inline-block; width: 18px; height: 10px; margin: 0 4px 0 10px; vertical-align: middle; border-radius: 2px; }
+.pdm-legend .sw:first-child { margin-left: 0; }
+.pdm-legend .sw-series { height: 0; border-top: 2px solid var(--info); }
+.pdm-legend .sw-forecast { height: 0; border-top: 2px dashed var(--brand); }
+.pdm-legend .sw-range { background: var(--brand); opacity: 0.18; }
+.pdm-legend .sw-limit { height: 0; border-top: 2px dashed var(--bad); }
+.pdm-legend .sw-normal { height: 0; border-top: 2px dashed var(--ok); }
+.pdm-legend .sw-onset { width: 2px; height: 12px; border-radius: 0; background: var(--fg); }
+.pdm-legend .sw-same { width: 11px; height: 11px; border-radius: 50%; background: var(--bad); }
+.pdm-legend .sw-other { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+.pdm-legend .sw-work { width: 9px; height: 9px; background: var(--info); }
+.pdm-legend .sw-next { width: 10px; height: 10px; border-radius: 50%; border: 2px dashed var(--bad); }
+.pdm-facts { margin: 4px 0 8px; }
+.pdm-facts li { margin: 2px 0; }
 .browse-list { max-height: 40vh; overflow-y: auto; }
 button.link.inline { padding: 0; min-height: 0; font-weight: inherit; }
 @media (max-width: 600px) {

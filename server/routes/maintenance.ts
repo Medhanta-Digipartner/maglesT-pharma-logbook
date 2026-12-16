@@ -13,6 +13,7 @@ import { WO_STATUS_LABEL } from '../labels.js';
 import { insertWorkOrder, workOrderPeople } from './workorders.js';
 import { analyzeWatch, machineDataMode, parseRegisterMap, watchCols, watchContent, watchFrom, type PdmResult, type WatchRow } from '../machine-data.js';
 import { applyDedupe, historianKey, recommendFromWear, refreshHistory, syncOutcomes } from '../pdm.js';
+import { historyChart, signalChart, tagForSignal, type PdmChart } from '../pdm-charts.js';
 import { MlOff } from '../ml.js';
 import { refreshCalibration } from '../calibration.js';
 import { impactReader } from './calibration.js';
@@ -141,6 +142,7 @@ export function maintenanceRoutes(app: FastifyInstance, sql: Sql) {
     const byId = new Map(items.map((i) => [i.id, i]));
     const own = (await recRows(sql`r.status in ('open', 'planned', 'superseded') and ${equipmentId ? sql`r.equipment_id = ${equipmentId}` : sql`true`}`)).map((r) => presentOwn(r, byId));
     let hist: ReturnType<typeof presentHist>[] = [];
+    let raw: HistorianRec[] = [];
     let historianOff: string | null = null;
     if (app.historian) {
       const local = await sql<{ id: number; item_id: string }[]>`select id::int, item_id::text from equipment where item_id is not null
@@ -151,6 +153,7 @@ export function maintenanceRoutes(app: FastifyInstance, sql: Sql) {
         const wos = new Map((recs.length ? await sql<{ id: number; number: string; status: string; source_ref: string }[]>`
           select id::int, number, status, source_ref from work_orders where source_ref = any(${recs.map((r) => r.sourceRef)}::text[])` : []).map((w) => [w.source_ref, w]));
         hist = recs.map((h) => presentHist(h, byItem.get(h.equipmentId), wos.get(h.sourceRef)));
+        raw = recs;
       } catch (e) {
         if (e instanceof HistorianOff) historianOff = e.message; else throw e;
       }
@@ -158,7 +161,48 @@ export function maintenanceRoutes(app: FastifyInstance, sql: Sql) {
     const all = [...hist, ...own];
     const active = all.filter((x) => x.status !== 'superseded')
       .sort((a, b) => (PRIORITY_ORDER[a.priority] ?? 9) - (PRIORITY_ORDER[b.priority] ?? 9) || a.dueDate.localeCompare(b.dueDate));
-    return { items: active, covered: all.filter((x) => x.status === 'superseded'), historianOff };
+    return { items: active, covered: all.filter((x) => x.status === 'superseded'), historianOff, raw };
+  };
+
+  // D-108: the chart of each recommendation on the item's tab (read only). Historian: the signal's hourly values from its
+  // published tag_hourly_v1 (already read for D-102 / D-103), else its own figures. LEAD history: the item's breakdowns and
+  // closed work of the last year. A Historian link that drops while reading gives no chart, not an error.
+  const chartsFor = async (equipmentId: number, items: { ref: string; source: string; rule: string; modeKey: string; dueDate: string; evidence: Record<string, unknown> }[],
+    raw: HistorianRec[]) => {
+    const out = new Map<string, PdmChart>();
+    const hist = items.filter((x) => x.source === 'historian');
+    if (hist.length && app.historian) {
+      try {
+        const byRef = new Map(raw.map((r) => [r.sourceRef, r]));
+        const itemIds = [...new Set(hist.map((x) => byRef.get(x.ref)?.equipmentId).filter((x): x is string => !!x))];
+        const tags = await app.historian.tags(itemIds);
+        const to = new Date(), from = new Date(to.getTime() - 60 * 86400_000);
+        for (const x of hist) {
+          const r = byRef.get(x.ref);
+          if (!r) continue;
+          const tag = tagForSignal(tags.filter((t) => t.equipmentId === r.equipmentId), r.signal);
+          const hourly = tag ? await app.historian.hourly([tag.tagId], from, to) : [];
+          out.set(x.ref, signalChart({ ...r, dueDate: x.dueDate }, tag?.unit ?? '', hourly));
+        }
+      } catch (e) { if (!(e instanceof HistorianOff)) throw e; }
+    }
+    const repeats = items.filter((x) => x.source === 'history' && x.rule === 'repeat');
+    if (repeats.length) {
+      const rows = await sql<{ entry_id: number; occurred_at: Date; data: Record<string, unknown> }[]>`
+        select b.entry_id::int, b.occurred_at, e.data from breakdown_downtime b join entries e on e.id = b.version_id
+        where b.equipment_id = ${equipmentId} and b.occurred_at > now() - interval '365 days' order by b.occurred_at`;
+      const breakdowns = rows.map((b) => ({ entryId: b.entry_id, occurredAt: b.occurred_at, description: String(b.data.description ?? ''),
+        text: [b.data.description, b.data.rootCause, b.data.workDone].filter(Boolean).join('. ') }));
+      const work = (await sql<{ id: number; number: string; done_at: Date; title: string }[]>`
+        select id::int, number, coalesce(done_at, closed_at) as done_at, title from work_orders
+        where equipment_id = ${equipmentId} and status = 'closed' and kind <> 'breakdown' and coalesce(done_at, closed_at) > now() - interval '365 days'
+        order by done_at`).map((w) => ({ id: w.id, number: w.number, doneAt: w.done_at, title: w.title }));
+      for (const x of repeats) {
+        const ids = ((x.evidence.entries as { entryId?: number }[] | undefined) ?? []).map((e) => Number(e.entryId)).filter(Number.isFinite);
+        out.set(x.ref, historyChart(x.modeKey, ids, breakdowns, work, x.dueDate));
+      }
+    }
+    return out;
   };
 
   // Data health: what the predictions can stand on, shown honestly.
@@ -274,8 +318,9 @@ export function maintenanceRoutes(app: FastifyInstance, sql: Sql) {
     const items = await logbookItems(sql, app.master);
     if (!items.some((i) => i.id === id)) return reply.code(404).send({ error: 'not_found' });
     const m = await merged(items, id);
+    const charts = await chartsFor(id, m.items, m.raw);
     return { mode: machineDataMode(app), enabled: await pdmEnabled(sql), mayDecide: req.user!.permissions.includes(DECIDE), historianOff: m.historianOff,
-      items: m.items, covered: m.covered,
+      items: m.items.map((x) => ({ ...x, chart: charts.get(x.ref) ?? null })), covered: m.covered,
       watches: (await watches(sql`w.equipment_id = ${id} and w.retired_at is null`)).map((w) => presentWatch(w, req.user!)),
       tags: await liveTags(sql`t.equipment_id = ${id} and t.active`) };
   });

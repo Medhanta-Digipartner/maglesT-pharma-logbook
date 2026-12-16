@@ -35,6 +35,8 @@ export interface HistorianRec {
   repairHours: number | null;
   machineUrl: string | null;
   createdAt: Date;
+  /** D-108: when the wear started (the Historian's wear onset), if the Historian publishes it. */
+  wearOnsetAt: Date | null;
 }
 export interface Historian {
   /** The open and planned recommendations of these master-data items, most urgent first. */
@@ -76,10 +78,13 @@ export function sqlHistorian(q: Sql, schema = 'report'): Historian {
     signalBaseline: num(r.signal_baseline), signalThreshold: num(r.signal_threshold), progressPct: num(r.progress_pct), remainingDays: num(r.remaining_days),
     remainingDaysLow: num(r.remaining_days_low), remainingDaysHigh: num(r.remaining_days_high), repairHours: num(r.repair_hours),
     machineUrl: /^https?:\/\/\S+$/.test(String(r.machine_url ?? '')) ? String(r.machine_url) : null, createdAt: r.created_at as Date,
+    wearOnsetAt: r.wear_onset_at && !Number.isNaN(new Date(String(r.wear_onset_at)).getTime()) ? new Date(String(r.wear_onset_at)) : null,
   });
+  // D-108: wear_onset_at is read through to_jsonb, so a Historian that does not publish the column is still read.
+  const onset = q`to_jsonb(v) ->> 'wear_onset_at' as wear_onset_at`;
   return {
     openFor: (itemIds) => read(async () => (itemIds.length ? await q<Record<string, unknown>[]>`
-      select ${cols} from ${view} where status in ('open', 'planned') and equipment_id::text = any(${itemIds}::text[])
+      select ${cols}, ${onset} from ${view} v where status in ('open', 'planned') and equipment_id::text = any(${itemIds}::text[])
       order by case priority when 'urgent' then 0 when 'high' then 1 when 'medium' then 2 else 3 end, due_date, recommendation_id limit 500` : []).map(map)),
     tags: (itemIds) => read(async () => (itemIds.length ? await q<Record<string, unknown>[]>`
       select tag_id, name, equipment_id::text, unit, data_type, description, active from ${q(`${schema}.tag_v1`)}
@@ -99,7 +104,7 @@ export function sqlHistorian(q: Sql, schema = 'report'): Historian {
       where equipment_id::text = any(${itemIds}::text[]) and start_ts <= ${to} and (end_ts is null or end_ts >= ${from}) order by start_ts limit 5000` : [])
       .map((r) => ({ equipmentId: String(r.equipment_id), batchNo: String(r.batch_no ?? ''), product: String(r.product ?? ''), start: r.start_ts as Date, end: (r.end_ts as Date | null) ?? null }))),
     one: (id) => read(async () => {
-      const [r] = await q<Record<string, unknown>[]>`select ${cols} from ${view} where recommendation_id = ${id}`;
+      const [r] = await q<Record<string, unknown>[]>`select ${cols}, ${onset} from ${view} v where recommendation_id = ${id}`;
       return r ? map(r) : undefined;
     }),
   };

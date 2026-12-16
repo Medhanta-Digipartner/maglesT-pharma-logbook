@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api, plantDay, plantTime, refusalLines, type Equipment, type Me } from '../api.js';
 import { SignDialog } from '../components/SignDialog.js';
 import { ReasonDialog } from '../components/ReasonDialog.js';
+import { PdmChartView } from '../components/PdmCharts.js';
+import type { PdmChart } from '../../../server/pdm-charts.js';
 
 // D-101 (owner 15 Dec 2026): predictive maintenance in LEAD: recommendations (LEAD's machine data, LEAD's logbook history,
 // the Historian), each planned as a work order in one click or dismissed with a reason. Advice only.
@@ -11,6 +13,8 @@ export interface Rec {
   modeKey: string; modeName: string; action: string; checks: string; effect: string; priority: string; dueDate: string; status: string; confidence: string;
   reasons: string[]; evidence: Record<string, unknown>; workOrder: { id: number; number: string | null; status: string | null; statusLabel?: string } | null;
   supersededBy: string | null; closedAt: string | null; closedBy: string | null; closeNote: string | null; createdAt: string; machineUrl: string | null;
+  /** D-108: the recommendation's chart (item page only). */
+  chart?: PdmChart | null;
 }
 interface Mode { key: string; name: string; action: string; checks: string; effect: string; repairHours: number }
 interface Person { id: number; name: string }
@@ -54,6 +58,7 @@ export function RecCard({ x, mayDecide, reload, onOpenItem, onOpenWorkOrder, com
         {x.effect && <><dt>If ignored</dt><dd>{x.effect}</dd></>}
         <dt>Confidence</dt><dd>{x.confidence[0]!.toUpperCase() + x.confidence.slice(1)}</dd>
       </dl>
+      {x.chart && <PdmChartView c={x.chart} />}
       <div className="actions">
         {x.machineUrl && <a href={x.machineUrl} target="_blank" rel="noopener noreferrer">Open in the Historian</a>}
         {x.workOrder ? <button onClick={() => onOpenWorkOrder(x.workOrder!.id)}>Work order {x.workOrder.number}{x.workOrder.statusLabel ? ` (${x.workOrder.statusLabel})` : ''}</button> : mayDecide && <>
@@ -508,6 +513,9 @@ function HowItWorks() {
         <p><strong>Breakdown readings (D-103).</strong> When a breakdown is recorded, the readings of the machine's tags of the 30 minutes before it, and the alarms in
           that window, are copied into the record (read only, with a check sum) and given to the breakdown suggestion.</p>
         <p><strong>With the Historian linked</strong> its recommendations are listed here too. Same machine and failure mode: the Historian's counts, LEAD's own is shown as covered.</p>
+        <p><strong>Charts (D-108).</strong> Each recommendation on a machine's page has a chart. The Historian's: the signal's hourly readings since the last part
+          change, its normal level and limit, and the expected rise to the limit with its likely range. A repeat failure: the machine's breakdowns and work on a
+          timeline, the average time between the same breakdowns and when the next one may come if the cause stays. A wear watch: its wear trend.</p>
         <p><strong>Limits.</strong> Advice only: a person decides, and nothing changes an item's status, a due date or a maintenance interval. A wear watch needs a sensible
           threshold from engineering and a few days of data; few breakdowns mean few history findings. The confidence on each card says how sure the estimate is.</p>
       </div>
