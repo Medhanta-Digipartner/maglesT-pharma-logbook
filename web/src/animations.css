@@ -1,0 +1,86 @@
+/* LEAD redesign (owner, 17 Dec 2026): every keyframe and motion rule of the app, in one place.
+   Rules: CSS only (plus small hooks in motion.ts), 150-600 ms, slow idle loops, all off under prefers-reduced-motion,
+   never hiding or holding back a GMP value, a signature or a sign button. */
+
+/* ---- keyframes (the older ones first, unchanged) ---- */
+@keyframes sweep { from { stroke-dasharray: 0 999; } }
+@keyframes grow { from { width: 0 !important; } }
+@keyframes draw { from { stroke-dasharray: 0 999; } }
+@keyframes zoomin { from { opacity: 0; transform: scale(.97) translateY(-6px); } }
+@keyframes pulse { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--warn-fill) 18%, transparent); } }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@keyframes fadein { from { opacity: 0; } }
+@keyframes slidein { from { transform: translateX(40px); opacity: 0; } }
+@keyframes fade-up { from { opacity: 0; transform: translateY(8px); } }
+@keyframes scale-x { from { transform: scaleX(0); } }
+@keyframes slide-x { from { transform: translateX(calc(-1 * var(--x, 0px))); opacity: 0; } }
+@keyframes draw-in { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes soft-pulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 35%, transparent); } 50% { box-shadow: 0 0 0 7px color-mix(in srgb, currentColor 0%, transparent); } }
+@keyframes ring-pulse { 0%, 100% { opacity: .5; transform: scale(1); } 50% { opacity: .12; transform: scale(1.14); } }
+@keyframes dot-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.25); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(2.5px); } }
+@keyframes sway { 0%, 100% { transform: translateX(-2px); } 50% { transform: translateX(2px); } }
+@keyframes steam { 0% { transform: translateY(3px); opacity: 0; } 30% { opacity: .9; } 100% { transform: translateY(-7px); opacity: 0; } }
+@keyframes hop { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+@keyframes toast-in { from { opacity: 0; transform: translateY(12px) scale(.98); } }
+@keyframes check-draw { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+@keyframes open-down { from { opacity: 0; transform: translateY(-4px); } }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* 1. Cards come in with a small staggered fade-up (values are in the page at once; only the card moves). */
+  .mp > *, .mp-health > *, .mp-grid > * > *, .mp-stack > *, .part-tabs > *, .dash-panel, .sec-nav, .tiles > .tile:nth-child(-n+24) {
+    animation: fade-up .38s cubic-bezier(.2, .8, .2, 1) both;
+  }
+  .mp > :nth-child(2), .mp-health > :nth-child(2), .part-tabs > :nth-child(2), .tiles > :nth-child(2) { animation-delay: 40ms; }
+  .mp > :nth-child(3), .mp-health > :nth-child(3), .part-tabs > :nth-child(3), .tiles > :nth-child(3) { animation-delay: 80ms; }
+  .mp > :nth-child(4), .mp-health > :nth-child(4), .tiles > :nth-child(4) { animation-delay: 120ms; }
+  .mp > :nth-child(n+5), .mp-health > :nth-child(5), .tiles > :nth-child(n+5) { animation-delay: 160ms; }
+  .mp-grid > * > :nth-child(2), .mp-stack > :nth-child(2) { animation-delay: 80ms; }
+
+  /* 3. Bars and rings fill from zero; the now marker slides in. */
+  .mp-track i, .grow { transform-box: fill-box; transform-origin: left center; animation: scale-x .6s cubic-bezier(.2, .8, .2, 1) both; animation-delay: var(--d, 0ms); }
+  .slide { animation: slide-x .6s cubic-bezier(.2, .8, .2, 1) both; }
+
+  /* 4. A soft pulse on what needs someone: the hero status dot, "You are here", overdue and waiting items. */
+  .mp-big i { animation: soft-pulse 2.2s ease-in-out infinite; color: inherit; }
+  .dg-here-ring { transform-box: fill-box; transform-origin: center; animation: ring-pulse 2.2s ease-in-out infinite; }
+  .mp-ev.waiting .mp-ev-dot, .dues-col .due-card2.over::before, .exc-table .chip-warn::before { animation: dot-pulse 2s ease-in-out infinite; }
+  .due-card2.over { animation: none; }
+
+  /* 5. Idle motion, in the big hero figure only. */
+  .fig.idle .idle-spin { transform-box: fill-box; transform-origin: center; animation: spin 5s linear infinite; }
+  .fig.idle .idle-punch { animation: bob 1.6s ease-in-out infinite; }
+  .fig.idle .idle-turret { transform-box: fill-box; transform-origin: center; animation: sway 3.2s ease-in-out infinite; }
+  .fig.idle .idle-steam { animation: steam 2.8s ease-out infinite; }
+  .fig.idle .idle-granules { animation: hop 1.1s ease-in-out infinite; }
+
+  /* 6. Hover lift, chips and tabs glide, timeline details open smoothly. */
+  .mp-card, .mp-hcard, .tile, .due-card2, .part-tab, .dash-panel .dues-col, .exc-chip, .mp-chip, .fchip, .scope-chip, .sec-nav a {
+    transition: transform .2s ease, box-shadow .2s ease, background-color .25s ease, color .25s ease, border-color .25s ease;
+  }
+  .mp-hcard:hover, .tile:hover, .due-card2:hover, .part-tab:hover { transform: translateY(-2px); box-shadow: 0 10px 24px var(--shadow-tint); }
+  .tl-more[open] > :not(summary) { animation: open-down .25s ease both; }
+
+  /* 8. Diagram arrows draw in when they scroll into view (motion.ts useReveal arms them first). */
+  .armed:not(.in-view) .draw { stroke-dasharray: 1; stroke-dashoffset: 1; }
+  .armed.in-view .draw { stroke-dasharray: 1; animation: draw-in .55s ease-out both; animation-delay: var(--d, 0ms); }
+  .armed:not(.in-view) .fade { opacity: 0; }
+  .armed.in-view .fade { animation: fade-up .4s ease-out both; animation-delay: var(--d, 0ms); }
+}
+
+/* 7. A toast with an animated check after a save, a signature or a verification (motion.ts toast()). */
+.toasts { position: fixed; right: 20px; bottom: 20px; z-index: 90; display: grid; gap: 8px; pointer-events: none; }
+.toast { display: flex; align-items: center; gap: 10px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-left: 4px solid var(--ok-fill);
+  border-radius: 12px; padding: 10px 16px 10px 12px; box-shadow: 0 12px 30px var(--shadow-tint), 0 2px 6px var(--shadow-tint); font-weight: 650; font-size: .92rem; }
+.toast svg { width: 22px; height: 22px; flex: none; }
+.toast circle { fill: var(--ok-soft); } .toast path { fill: none; stroke: var(--ok-fill); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 24; }
+@media (prefers-reduced-motion: no-preference) {
+  .toast { animation: toast-in .3s cubic-bezier(.2, .8, .2, 1) both; }
+  .toast path { animation: check-draw .45s .12s ease-out both; }
+}
+
+/* Everything stops for people who asked for less motion. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; animation-delay: 0ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}

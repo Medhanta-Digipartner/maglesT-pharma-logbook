@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, ApiError, plantTime } from '../api.js';
 import { SignDialog } from './SignDialog.js';
 import { ExceptionFlow } from './Diagrams.js';
+import { toast } from '../motion.js';
 import { SectionHead } from '../pages/MachineView.js';
 
 // D-80 (owner decision, 20 Nov 2026): every missed limit is an exception in the Logbook. A person holding
@@ -80,6 +81,7 @@ export function Exceptions({ data, onOpen, onChanged }: { data: Overdue; onOpen:
     setError('');
     try {
       await api('POST', `/api/overdue/${e.id}/send`, {});
+      toast('Sent to DIVE');
       onChanged();
     } catch (err) {
       setError(err instanceof ApiError && err.problems.length ? err.problems.join(' ') : (err as Error).message);
@@ -133,6 +135,7 @@ export function Exceptions({ data, onOpen, onChanged }: { data: Overdue; onOpen:
             if (!reason.trim()) throw new Error('Give the reason for closing it here.');
             await api('POST', `/api/overdue/${closing.id}/close`, { proof, contentHash: closing.contentHash, reason });
             setClosing(null);
+            toast('Closed with your signature');
             onChanged();
           }}>
           <label>Reason for closing it here

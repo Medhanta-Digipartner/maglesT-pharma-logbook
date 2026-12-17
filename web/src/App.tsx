@@ -12,6 +12,7 @@ import { MachineDataPage } from './pages/Maintenance.js';
 import { Entries } from './pages/Entries.js';
 import { setServerTime } from './clock.js';
 import { onSessionEnd, remember, returnAfterSignIn } from './session.js';
+import { Toaster } from './motion.js';
 
 // LEAD redesign (owner, 17 Dec 2026): 'home' is shown as "Logbook analytics"; missed limits have their own page, the Exception register.
 type Page = 'home' | 'exceptions' | 'masterdata' | 'settings' | 'equipment' | 'breakdowns' | 'workorders' | 'machinedata';
@@ -196,6 +197,7 @@ export function App() {
         {page === 'masterdata' && <MasterData me={me} />}
         {page === 'settings' && <LogbookSettings me={me} />}
       </main>
+      <Toaster />
     </>
   );
 }

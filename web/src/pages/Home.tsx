@@ -5,6 +5,7 @@ import { api, nDays, useOf, daysLeft, DEADLINE_LABEL, plantDay, plantTime, timeL
 import { serverNow } from '../clock.js';
 import { SectionHead } from './MachineView.js';
 import { DuesExplainer, OnTimeFormula } from '../components/Diagrams.js';
+import { CountUp } from '../motion.js';
 
 // The in-page section links scroll without touching the URL hash (the app keeps its page in the hash).
 const jump = (id: string) => (e: { preventDefault: () => void }) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
@@ -474,7 +475,7 @@ function BatchDrawer({ number, codeToId, onClose, onOpen }: { number: string; co
           <button onClick={onClose}>Close</button>
         </header>
         {error && <p className="error">{error}</p>}
-        {!d ? !error && <p className="muted">Loading…</p> : <>
+        {!d ? !error && <div className="skel skel-block" aria-label="Loading" /> : <>
           <h3>Summary</h3>
           <p>{d.summary.total ? <>{d.summary.total} problem(s) in the last 30 days: {d.summary.byKind.map((k) => `${k.n} ${KIND_WORD[k.key] ?? k.key}`).join(', ')}. {d.summary.open} still open{d.summary.critical ? `, ${d.summary.critical} critical` : ''}.</> : 'No problems in the last 30 days.'}
             {d.deviations && d.deviations.length > 0 ? ` Deviations naming this batch: ${d.deviations.length}.` : d.deviations ? ' No deviation names this batch.' : ''}
@@ -566,7 +567,7 @@ export function Home({ me, onOpen, onExceptions }: { me: Me; onOpen: (equipmentI
       <div className="part-tabs" role="tablist">
         {tabs.map((t) => (
           <button key={t.key} role="tab" aria-selected={tab === t.key} className={`part-tab ${t.tone} ${tab === t.key ? 'on' : ''}`} onClick={() => setTab(t.key)}>
-            <span className="pt-title">{t.title}</span>{t.loading ? <b className="skel skel-num" aria-label="Loading" /> : <b>{t.value}</b>}<span className="pt-sub">{t.sub}</span>
+            <span className="pt-title">{t.title}</span>{t.loading ? <b className="skel skel-num" aria-label="Loading" /> : <b><CountUp text={t.value} /></b>}<span className="pt-sub">{t.sub}</span>
           </button>
         ))}
       </div>

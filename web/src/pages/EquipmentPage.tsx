@@ -18,7 +18,7 @@ import { QrLabelDialog } from '../components/QrLabel.js';
 import type { Selection } from '../../../shared/taxonomy.js';
 import { serverNow } from '../clock.js';
 import { CalibrationCard, DetailsCard, healthCards, HealthRow, heroState, LatestCard, MachineHealthCard, SchedulesCard, SectionHead, SignatureList, Timeline } from './MachineView.js';
-import { useSlidingTab } from '../motion.js';
+import { toast, useSlidingTab } from '../motion.js';
 import { ItemFigure } from '../assets/figures/Figure.js';
 import { CleaningTimeBars, hasCleaningCycle, MachineCycle } from '../components/Diagrams.js';
 
@@ -246,6 +246,7 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
   const endUse = async (e: Entry, endReason: string) => {
     await complete(e, endReason);
     setEnding(null);
+    toast('Use ended');
     await load();
   };
 
@@ -405,6 +406,7 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
           onCancel={() => setForm(null)}
           onDone={async () => {
             setForm(null);
+            toast('Saved and signed');
             await load();
           }}
         />
@@ -421,6 +423,7 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
             await api('POST', `/api/entries/${endingCo.entry.id}/complete`, { activityEnd: endingCo.at, signature: { proof: c.proof },
               ...(c.trainedTyped ? { trainedTyped: true } : {}), ...(endingCo.lateReason ? { lateReason: endingCo.lateReason } : {}) });
             setEndingCo(null);
+            toast('Change over ended and signed');
             await load();
           }}
         >
@@ -446,6 +449,7 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
           onSign={async (c) => {
             await api('POST', `/api/entries/${verifying.id}/verify`, { ...c, contentHash: verifying.contentHash });
             setVerifying(null);
+            toast('Verified and signed');
             await load();
           }}
         >
@@ -460,6 +464,7 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
           onSign={async (c) => {
             await api('POST', `/api/entries/${releasing.id}/release`, { ...c, contentHash: releasing.contentHash });
             setReleasing(null);
+            toast('Released to service');
             await load();
           }}
         >
