@@ -67,6 +67,7 @@ test('LB-01: a change over from the Activity dropdown occupies the item until it
   await logIn(page, 'op1');
   await page.getByLabel('Scan or type the item ID').fill(item.code);
   await page.getByLabel('Scan or type the item ID').press('Enter');
+  await page.getByRole('button', { name: 'What happened' }).click();
   await newEntry(page, 'Change over');
   const form = page.getByRole('dialog');
   await form.getByLabel('From product').fill('Paracetamol 500 mg');

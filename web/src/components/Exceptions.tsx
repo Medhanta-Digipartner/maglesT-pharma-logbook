@@ -17,6 +17,17 @@ export type OverdueShow = 'waiting' | 'decided';
 export const firstShow = (d: Pick<Overdue, 'waiting' | 'show'>): OverdueShow => (d.show === 'waiting' || d.show === 'decided' ? d.show : d.waiting > 0 ? 'waiting' : 'decided');
 export const OVERDUE_PAGE = 25;
 
+// LEAD redesign (owner, 17 Dec 2026): each missed limit's activity, by its label, for the type chips and colours.
+export type ExcType = 'cln' | 'pm' | 'cal' | 'req' | 'other';
+export const EXC_TYPE_LABEL: Record<ExcType, string> = { cln: 'Cleaning', pm: 'Maintenance', cal: 'Calibration', req: 'Requalification', other: 'Other' };
+export function excType(label: string): ExcType {
+  if (/clean|dirty|steril|glove|decontam|sip/i.test(label)) return 'cln';
+  if (/calibrat/i.test(label)) return 'cal';
+  if (/requalif|qualif|media fill/i.test(label)) return 'req';
+  if (/maintenance|\bPM\b/i.test(label)) return 'pm';
+  return 'other';
+}
+
 const DEV_STEP: Record<string, string> = { classification: 'awaiting QA classification', approval: 'awaiting approval', investigation: 'under investigation',
   closure: 'awaiting closure', closed: 'closed', rejected: 'rejected', cancelled: 'cancelled: not a deviation' };
 
@@ -40,7 +51,10 @@ export function Exceptions({ data, onOpen, onChanged }: { data: Overdue; onOpen:
   const [more, setMore] = useState<Exception[]>([]);
   const [busy, setBusy] = useState(false);
   useEffect(() => { setPage(data); setMore([]); setView(firstShow(data)); }, [data]);
-  const events = [...page.events, ...more];
+  const [type, setType] = useState<ExcType | 'all'>('all');
+  const loaded = [...page.events, ...more];
+  const types = (['cln', 'pm', 'cal', 'req', 'other'] as const).filter((t) => t === type || loaded.some((e) => excType(e.label) === t));
+  const events = loaded.filter((e) => type === 'all' || excType(e.label) === type);
   const waiting = data.waiting;
   const pick = async (v: OverdueShow) => {
     setView(v);
@@ -55,7 +69,7 @@ export function Exceptions({ data, onOpen, onChanged }: { data: Overdue; onOpen:
   const showMore = async () => {
     setBusy(true);
     try {
-      const next = await api<Overdue>('GET', `/api/overdue?show=${view}&offset=${page.offset + events.length}&limit=${OVERDUE_PAGE}`);
+      const next = await api<Overdue>('GET', `/api/overdue?show=${view}&offset=${page.offset + loaded.length}&limit=${OVERDUE_PAGE}`);
       setMore([...more, ...next.events]);
     } catch (err) { setError((err as Error).message); } finally { setBusy(false); }
   };
@@ -80,14 +94,23 @@ export function Exceptions({ data, onOpen, onChanged }: { data: Overdue; onOpen:
             Decided <span className="pill">{data.decided}</span></button>
         </div></div>
       <p className="muted small">Each missed limit is closed here (reason and e-signature) or sent to DIVE{data.mayDecide ? '' : ', by a person who may decide exceptions'}.</p>
+      {types.length > 1 && (
+        <div className="exc-filters" role="group" aria-label="Type">
+          <button type="button" className={type === 'all' ? 'exc-chip on' : 'exc-chip'} aria-pressed={type === 'all'} onClick={() => setType('all')}>All {loaded.length}</button>
+          {types.map((t) => (
+            <button key={t} type="button" className={`exc-chip act-${t}${type === t ? ' on' : ''}`} aria-pressed={type === t} onClick={() => setType(t)}>
+              {EXC_TYPE_LABEL[t]} {loaded.filter((e) => excType(e.label) === t).length}</button>
+          ))}
+        </div>
+      )}
       {error && <p className="error">{error}</p>}
-      <table className="plain-table">
+      <table className="plain-table exc-table">
         <thead><tr><th>Item</th><th>Missed limit</th><th>Ran out</th><th>Decision</th></tr></thead>
         <tbody>{!events.length && <tr><td colSpan={4} className="muted">{view === 'waiting' ? 'Nothing waiting for a decision.' : 'Nothing decided in the last 90 days.'}</td></tr>}
           {events.map((e) => (
-          <tr key={e.id}>
+          <tr key={e.id} className={`act-${excType(e.label)}`}>
             <td><button className="link" onClick={() => onOpen(e.equipmentId)}><strong>{e.code}</strong></button> {e.name}</td>
-            <td>{e.label}</td><td>{plantTime(e.dueAt)}</td>
+            <td><span className="exc-type">{e.label}</span></td><td>{plantTime(e.dueAt)}</td>
             <td>
               <Outcome e={e} linked={data.linked} />
               {!e.decision && data.mayDecide && (
@@ -99,8 +122,8 @@ export function Exceptions({ data, onOpen, onChanged }: { data: Overdue; onOpen:
             </td>
           </tr>))}</tbody>
       </table>
-      <p className="show-more muted">Showing {events.length} of {page.total}.{' '}
-        {events.length < page.total && <button disabled={busy} onClick={() => void showMore()}>Show more ({Math.min(OVERDUE_PAGE, page.total - events.length)} of {page.total - events.length} more)</button>}</p>
+      <p className="show-more muted">Showing {events.length} of {page.total}{type !== 'all' ? ` (${EXC_TYPE_LABEL[type]} only, of the ${loaded.length} loaded)` : ''}.{' '}
+        {loaded.length < page.total && <button disabled={busy} onClick={() => void showMore()}>Show more ({Math.min(OVERDUE_PAGE, page.total - loaded.length)} of {page.total - loaded.length} more)</button>}</p>
       {closing && (
         <SignDialog meaning="closed" what={`Close this missed limit here, without a deviation. ${closing.title}`}
           onCancel={() => setClosing(null)}

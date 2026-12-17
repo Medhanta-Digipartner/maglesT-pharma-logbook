@@ -78,7 +78,7 @@ describe('LEAD redesign: item page', () => {
 
   it('the timeline groups by day, pages 20 at a time and keeps every detail and action reachable', () => {
     const entries = Array.from({ length: 23 }, (_, i) => entry({ activityStart: new Date(NOW - i * 5 * H).toISOString(), data: { notes: `Note ${i}` } }));
-    const html = renderToStaticMarkup(createElement(Timeline, { entries, productName: () => '', onHistoryCard: () => {},
+    const html = renderToStaticMarkup(createElement(Timeline, { entries, productName: () => '',
       actions: (e: Entry) => createElement('button', null, `Act ${e.id}`), details: (e: Entry) => createElement('span', null, `Detail ${e.id}`) }));
     expect(html.match(/class="tl-card"/g)).toHaveLength(20);
     expect(html).toContain('Show older entries (3)');

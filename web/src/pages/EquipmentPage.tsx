@@ -17,7 +17,8 @@ import { inSelection, LogbookFilter, rememberSelection, rememberedSelection } fr
 import { QrLabelDialog } from '../components/QrLabel.js';
 import type { Selection } from '../../../shared/taxonomy.js';
 import { serverNow } from '../clock.js';
-import { CalibrationCard, DetailsCard, healthCards, HealthRow, heroState, KindIcon, MachineHealthCard, SignatureList, Timeline } from './MachineView.js';
+import { CalibrationCard, DetailsCard, healthCards, HealthRow, heroState, KindIcon, LatestCard, MachineHealthCard, SchedulesCard, SectionHead, SignatureList, Timeline } from './MachineView.js';
+import { useSlidingTab } from '../motion.js';
 
 const CORE_TYPES = ['equipment_use', 'equipment_cleaning', 'change_over', 'maintenance', 'calibration', 'requalification', 'area_cleaning', 'general_log',
   'steriliser_cycle', 'steriliser_test', 'glove_integrity', 'pressure_reading', 'room_move'];
@@ -40,6 +41,13 @@ const ACTIVITIES: { key: string; label: string; type: string; preset?: Record<st
   // D-84: a move to another room (reason and e-signature).
   { key: 'room_move', label: 'Move to another room', type: 'room_move' },
 ];
+type View = 'overview' | 'log' | 'predictive' | 'details' | 'history' | 'reservations' | 'workorders';
+const VIEWS: { key: View; label: string }[] = [
+  { key: 'overview', label: 'Overview' }, { key: 'log', label: 'What happened' }, { key: 'predictive', label: 'Predictive' }, { key: 'details', label: 'Details' },
+  { key: 'history', label: 'History card' }, { key: 'reservations', label: 'Reservations' }, { key: 'workorders', label: 'Work orders' },
+];
+// A link (#open=<id>&tab=<tab>) names the tab; read once at start, before the app tidies the URL.
+const INITIAL_TAB = typeof window === 'undefined' ? undefined : /(?:^#|&)tab=(\w+)/.exec(window.location.hash)?.[1];
 const STERILE_TYPES = new Set(['steriliser_cycle', 'steriliser_test', 'glove_integrity', 'pressure_reading']);
 const APPLIES: Record<string, Equipment['kind'][]> = {
   equipment_use: ['equipment', 'instrument', 'area'],
@@ -135,7 +143,14 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
   const [products, setProducts] = useState<Product[]>([]);
   const [form, setForm] = useState<{ type: string; correcting?: Entry; completing?: Entry; preset?: Record<string, unknown> } | null>(null);
   const [activity, setActivity] = useState('');
-  const [tab, setTab] = useState<'log' | 'history' | 'reservations' | 'workorders' | 'condition' | 'calibration'>('log');
+  // LEAD redesign (owner, 17 Dec 2026): the item's content in tabs under the hero and health cards; the open tab is kept in the
+  // URL (#open=<id>&tab=<tab>), so a link or a reload opens it.
+  const [tab, setTabState] = useState<View>(() => (VIEWS.some((v) => v.key === INITIAL_TAB) ? INITIAL_TAB as View : 'overview'));
+  const setTab = (v: View) => {
+    setTabState(v);
+    try { window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#open=${equipment.id}&tab=${v}`); } catch { /* ignore */ }
+  };
+  const tabsRef = useSlidingTab(tab);
   const [woOpen, setWoOpen] = useState<number | null>(null);
   // D-106: the Predictive calibration tab where calibration applies: an instrument, an item calibrated on a schedule, or one
   // with calibrations or calibration watches (or machine tags a site engineer may watch).
@@ -147,6 +162,7 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
       .then((r) => setCalData(r.calibrations.length > 0 || r.watches.length > 0 || (r.maySetUp && r.tags.length > 0)), () => {});
   }, [equipment.id, calKnown, equipment.kind]);
   const calApplies = equipment.kind !== 'area' && (calKnown || calData);
+  const predictiveApplies = equipment.kind !== 'area' || calApplies;
   const [wos, setWos] = useState<WorkOrder[]>([]);
   const [raisingFor, setRaisingFor] = useState<Entry | null>(null);
   const [verifying, setVerifying] = useState<Entry | null>(null);
@@ -309,33 +325,55 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
         </div>
       </section>
       {status && <HealthRow cards={healthCards(equipment, status, entries)} />}
-      <div className="mp-views" role="group" aria-label="Item views">
-        <button aria-pressed={tab === 'log'} className={tab === 'log' ? 'on' : ''} onClick={() => setTab('log')}>What happened</button>
-        <button aria-pressed={tab === 'history'} className={tab === 'history' ? 'on' : ''} onClick={() => setTab('history')}>History card</button>
-        <button aria-pressed={tab === 'reservations'} className={tab === 'reservations' ? 'on' : ''} onClick={() => setTab('reservations')}>Reservations</button>
-        <button aria-pressed={tab === 'workorders'} className={tab === 'workorders' ? 'on' : ''} onClick={() => { setWoOpen(null); setTab('workorders'); }}>Work orders{woCount(wos)}</button>
-        {equipment.kind !== 'area' && <button aria-pressed={tab === 'condition'} className={tab === 'condition' ? 'on' : ''} onClick={() => setTab('condition')}>Predictive maintenance</button>}
-        {calApplies && <button aria-pressed={tab === 'calibration'} className={tab === 'calibration' ? 'on' : ''} onClick={() => setTab('calibration')}>Predictive calibration</button>}
+      <div className="mp-views" role="group" aria-label="Item views" ref={tabsRef}>
+        {VIEWS.filter((v) => v.key !== 'predictive' || predictiveApplies).map((v) => (
+          <button key={v.key} aria-pressed={tab === v.key} className={tab === v.key ? 'on' : ''}
+            onClick={() => { if (v.key === 'workorders') setWoOpen(null); setTab(v.key); }}>{v.label}{v.key === 'workorders' ? woCount(wos) : ''}</button>
+        ))}
       </div>
       {error && <p className="error">{error}</p>}
-      {tab === 'calibration' && <CalibrationPanel equipmentId={equipment.id} onOpenWorkOrder={(id) => { setWoOpen(id); setTab('workorders'); }} />}
-      {tab === 'condition' && <MachineCondition equipment={equipment} me={me} onOpenWorkOrder={(id) => { setWoOpen(id); setTab('workorders'); }} empty />}
+      {tab === 'overview' && (
+        <div className="mp-grid">
+          <div className="mp-col">
+            <LatestCard entries={entries} onAll={() => setTab('log')} />
+          </div>
+          <div className="mp-col">
+            {equipment.kind !== 'area' && <MachineHealthCard equipment={equipment} onOpen={() => setTab('predictive')} />}
+            {calApplies && <CalibrationCard equipment={equipment} onOpen={() => setTab('predictive')} />}
+            {equipment.kind === 'area' && !calApplies && <DetailsCard equipment={equipment} status={status} lastBatchText={lastBatchText} lastProduct={lastUse ? productName(lastUse.productId) : ''}
+              onPrint={equipment.active ? () => setShowLabel(true) : null} />}
+          </div>
+        </div>
+      )}
+      {tab === 'predictive' && (
+        <div className="mp-stack">
+          {equipment.kind !== 'area' && (
+            <section className="mp-card" aria-label="Predictive maintenance">
+              <SectionHead icon="pm" title="Predictive maintenance" sub="Machine data and wear trends, what to do and by when" />
+              <MachineCondition equipment={equipment} me={me} onOpenWorkOrder={(id) => { setWoOpen(id); setTab('workorders'); }} empty />
+            </section>
+          )}
+          {calApplies && (
+            <section className="mp-card" aria-label="Predictive calibration">
+              <SectionHead icon="cal" title="Predictive calibration" sub="Drift against the tolerance, and when it may go out of tolerance" />
+              <CalibrationPanel equipmentId={equipment.id} onOpenWorkOrder={(id) => { setWoOpen(id); setTab('workorders'); }} />
+            </section>
+          )}
+        </div>
+      )}
+      {tab === 'details' && (
+        <div className="mp-grid">
+          <DetailsCard equipment={equipment} status={status} lastBatchText={lastBatchText} lastProduct={lastUse ? productName(lastUse.productId) : ''}
+            onPrint={equipment.active ? () => setShowLabel(true) : null} />
+          <SchedulesCard equipment={equipment} />
+        </div>
+      )}
       {tab === 'history' && <HistoryCard me={me} equipment={equipment} products={products} />}
       {tab === 'reservations' && <Reservations me={me} equipment={equipment} onChange={load} />}
       {tab === 'workorders' && (woOpen !== null
         ? <WorkOrderPage me={me} id={woOpen} onBack={() => { setWoOpen(null); void load(); }} onOpenItem={() => { setWoOpen(null); setTab('log'); }} />
         : <WorkOrdersTab me={me} equipment={equipment} dues={status?.dues ?? []} onOpen={setWoOpen} />)}
-      {tab === 'log' && (
-        <div className="mp-cols">
-          <Timeline entries={entries} productName={productName} actions={entryActions} details={entryDetails} onHistoryCard={() => setTab('history')} />
-          <aside className="mp-side">
-            {equipment.kind !== 'area' && <MachineHealthCard equipment={equipment} onOpen={() => setTab('condition')} />}
-            {calApplies && <CalibrationCard equipment={equipment} onOpen={() => setTab('calibration')} />}
-            <DetailsCard equipment={equipment} status={status} lastBatchText={lastBatchText} lastProduct={lastUse ? productName(lastUse.productId) : ''}
-              onPrint={equipment.active ? () => setShowLabel(true) : null} />
-          </aside>
-        </div>
-      )}
+      {tab === 'log' && <Timeline entries={entries} productName={productName} actions={entryActions} details={entryDetails} />}
 
       {form && inForce.get(form.type) && (
         <EntryForm

@@ -39,6 +39,8 @@ export async function openLogbook(page: Page, code: string) {
   await page.getByRole('button', { name: 'Logbooks' }).click();
   await page.getByRole('button', { name: new RegExp(`^${code} `) }).click();
   await expect(page.getByRole('heading', { level: 1 })).toContainText(code);
+  // LEAD redesign (17 Dec 2026): the entries are on the "What happened" tab (the page opens on Overview).
+  await page.getByRole('button', { name: 'What happened' }).click();
 }
 
 export const statusBar = (page: Page) => page.locator('.statusbar');

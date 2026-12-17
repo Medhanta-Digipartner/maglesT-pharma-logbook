@@ -3,6 +3,10 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { OVERDUE_PAGE, type Overdue } from '../components/Exceptions.js';
 import { api, nDays, useOf, daysLeft, DEADLINE_LABEL, plantDay, plantTime, timeLeft, timeText, type Due, type Entry, type Equipment, type EquipmentStatus, type Me } from '../api.js';
 import { serverNow } from '../clock.js';
+import { SectionHead } from './MachineView.js';
+
+// The in-page section links scroll without touching the URL hash (the app keeps its page in the hash).
+const jump = (id: string) => (e: { preventDefault: () => void }) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
 
 // Owner 2026-11-13 (D-41): the home dashboard.
 //  1. Compliance: on-time completion of scheduled activities; dues in four columns (cleaning, PM, calibration,
@@ -25,7 +29,8 @@ interface Pending { kind: 'verify' | 'release' | 'approve'; id: number; equipmen
 interface PendingData { lateAfterHours: number; total: number; forMe: Pending[]; mine: Pending[]; others: Pending[] | null;
   byDepartment: { department: string; normal: number; late: number }[] | null }
 
-const C = { ready: '#17803d', dirty: '#b7791f', due: '#f0b429', over: '#c0352b', life: '#a3195b', co: '#6b4fbb', use: '#1f63b8', grey: '#8a8f96' };
+// Theme colours (styles.css theme block), so a new theme recolours the graphs too.
+const C = { ready: 'var(--ok-fill)', dirty: 'var(--act-cal)', due: 'var(--warn-fill)', over: 'var(--danger-fill)', life: 'var(--act-req)', co: 'var(--act-pm)', use: 'var(--act-use)', grey: 'var(--off)' };
 const shortTime = (iso: string) => timeText(iso);
 const age = (h: number) => (h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} days`);
 
@@ -77,9 +82,9 @@ function Donut({ parts, center, sub, size = 168, onPick, picked }: { parts: { ke
       {total > 0 && parts.filter((p) => p.n > 0).map((p) => {
         const len = (p.n / total) * c;
         const el = (
-          <circle key={p.key} cx="80" cy="80" r={r} fill="none" stroke={p.color} strokeWidth={picked === p.key ? 26 : 20}
+          <circle key={p.key} cx="80" cy="80" r={r} fill="none" strokeWidth={picked === p.key ? 26 : 20}
             strokeDasharray={`${Math.max(len - 1.5, 0.5)} ${c}`} strokeDashoffset={-off} transform="rotate(-90 80 80)"
-            style={{ ['--len' as string]: `${Math.max(len - 1.5, 0.5)}` }}
+            style={{ stroke: p.color, ['--len' as string]: `${Math.max(len - 1.5, 0.5)}` }}
             className={`${onPick ? 'seg clickable' : 'seg'}${picked && picked !== p.key ? ' dim' : ''}`} onClick={onPick ? () => onPick(p.key) : undefined}><title>{p.label}: {p.n}</title></circle>
         );
         off += len;
@@ -147,7 +152,7 @@ function StatusGraph({ items, repairs, onOpen }: { items: Item[]; repairs: Repai
   if (zoom === 'lifecycle') {
     const L = inZoom.map((i) => ({ i, l: lifecycle(i.st) }));
     const rows = [
-      { key: 'breakdown', label: 'Breakdown', n: L.filter((x) => x.l.breakdown).length, color: '#7a1f1f' },
+      { key: 'breakdown', label: 'Breakdown', n: L.filter((x) => x.l.breakdown).length, color: 'var(--act-brk)' },
       { key: 'pmOver', label: 'PM overdue', n: L.filter((x) => x.l.pmOver).length, color: C.over },
       { key: 'pmDue', label: 'PM due', n: L.filter((x) => x.l.pmDue).length, color: C.due },
       { key: 'calOver', label: 'Calibration overdue / failed', n: L.filter((x) => x.l.calOver).length, color: C.over },
@@ -187,9 +192,9 @@ function StatusGraph({ items, repairs, onOpen }: { items: Item[]; repairs: Repai
       : repairs.has(i.eq.id) ? `Repair (breakdown) · since ${shortTime(repairs.get(i.eq.id)!.activityStart)}` : i.st.warnings[0] ?? ''} /></div>;
   }
   return (
-    <section className="dash-panel" aria-label="Status of the plant">
+    <section className="dash-panel" aria-label="Status of the plant" id="plant-status">
       <div className="panel-head">
-        <h2>Status of the plant</h2>
+        <SectionHead icon="use" title="Status of the plant" sub="Every item now: select a part of the ring to see which" />
         <div className="chips" role="tablist">{SCOPES.filter((s) => s.key !== 'system' || scope === 'system' || items.some((i) => i.eq.group === 'system')).map((s) => <button key={s.key} role="tab" aria-selected={scope === s.key} className={scope === s.key ? 'scope-chip on' : 'scope-chip'} onClick={() => { setScope(s.key); setSub(null); }}>{s.label}</button>)}</div>
       </div>
       <div className="graph">
@@ -235,8 +240,8 @@ function DueColumns({ items, onOpen }: { items: Item[]; onOpen: (id: number) => 
   const col = (k: Due['kind']) => items.flatMap((i) => i.st.dues.filter((d) => d.kind === k && (d.overdue || d.soon))
     .map((d) => ({ i, over: d.overdue, when: d.due, text: dueWords(d) })));
   const cols = [
-    { key: 'cleaning', title: 'Cleaning', rows: cleaning }, { key: 'pm', title: 'Preventive maintenance', rows: col('pm') },
-    { key: 'cal', title: 'Calibration', rows: col('calibration') }, { key: 'rq', title: 'Requalification', rows: col('requalification') },
+    { key: 'cleaning', act: 'cln', title: 'Cleaning', rows: cleaning }, { key: 'pm', act: 'pm', title: 'Preventive maintenance', rows: col('pm') },
+    { key: 'cal', act: 'cal', title: 'Calibration', rows: col('calibration') }, { key: 'rq', act: 'req', title: 'Requalification', rows: col('requalification') },
   ];
   const all = cols.flatMap((c) => c.rows);
   const n = (k: string) => all.filter((r) => k === 'all' || groupOfEq(r.i.eq) === k).length;
@@ -246,8 +251,8 @@ function DueColumns({ items, onOpen }: { items: Item[]; onOpen: (id: number) => 
   const withDues = shownCols.filter((c) => c.rows.length);
   const empty = shownCols.filter((c) => !c.rows.length);
   return (
-    <section className="dash-panel" aria-label="Dues">
-      <div className="panel-head"><h2>Dues</h2>
+    <section className="dash-panel" aria-label="Dues" id="dues">
+      <div className="panel-head"><SectionHead icon="cal" title="Dues" sub="What to do next, by activity" />
         <div className="chips" role="tablist" aria-label="Dues of">
           {chips.map((k) => (
             <button key={k} role="tab" aria-selected={kind === k} className={kind === k ? 'scope-chip on' : 'scope-chip'} onClick={() => setKind(k)}>
@@ -261,8 +266,8 @@ function DueColumns({ items, onOpen }: { items: Item[]; onOpen: (id: number) => 
             const over = c.rows.filter((r) => r.over).length;
             const groups = KINDS.filter((k) => kind === 'all' || k.key === kind).map((k) => ({ ...k, rows: c.rows.filter((r) => groupOfEq(r.i.eq) === k.key) })).filter((g) => g.rows.length);
             return (
-              <div key={c.key} className="dues-col" aria-label={`${c.title} dues`}>
-                <div className="dues-col-head"><h3>{c.title}</h3>
+              <div key={c.key} className={`dues-col act-${c.act}`} aria-label={`${c.title} dues`}>
+                <div className="dues-col-head"><h3>{c.title}</h3><span className="count">{c.rows.length}</span>
                   <span className="pill bad" hidden={!over}>{over} late</span><span className="pill warn" hidden={c.rows.length - over === 0}>{c.rows.length - over} due soon</span></div>
                 {groups.map((g) => (
                   <div key={g.key} className="dues-group">
@@ -283,7 +288,7 @@ function DueColumns({ items, onOpen }: { items: Item[]; onOpen: (id: number) => 
         </div>
       )}
       {empty.length > 0 && (
-        <p className="dues-none">{withDues.length === 0 ? 'Nothing is due:' : 'Nothing due in'} {empty.map((c) => <span key={c.key} className="ok"><span aria-hidden="true">✓</span>{c.title}</span>)}</p>
+        <p className="dues-none">{withDues.length === 0 ? 'Nothing is due:' : 'Nothing due in'} {empty.map((c) => <span key={c.key} className={`ok act-${c.act}`}>{c.title} <span aria-hidden="true">✓</span></span>)}</p>
       )}
     </section>
   );
@@ -293,7 +298,7 @@ function Gauge({ value, color }: { value: number | null; color: string }) {
   const r = 70, c = Math.PI * r, v = Math.max(0, Math.min(100, value ?? 0));
   return (
     <svg className="gauge" viewBox="0 0 180 110" role="img" aria-label={`${value ?? '—'} %`}>
-      <defs><linearGradient id="gauge-g" x1="0" x2="1"><stop offset="0" stopColor="#dd1a10" /><stop offset="0.55" stopColor="#f7941d" /><stop offset="1" stopColor="#17803d" /></linearGradient></defs>
+      <defs><linearGradient id="gauge-g" x1="0" x2="1"><stop offset="0" style={{ stopColor: 'var(--danger-fill)' }} /><stop offset="0.55" style={{ stopColor: 'var(--warn-fill)' }} /><stop offset="1" style={{ stopColor: 'var(--ok-fill)' }} /></linearGradient></defs>
       <path d="M20 95 A70 70 0 0 1 160 95" fill="none" stroke="var(--line)" strokeWidth="16" strokeLinecap="round" />
       <path className="gauge-arc" d="M20 95 A70 70 0 0 1 160 95" fill="none" stroke="url(#gauge-g)" strokeWidth="16" strokeLinecap="round"
         strokeDasharray={`${(v / 100) * c} ${c}`} style={{ ['--len' as string]: `${(v / 100) * c}` }} />
@@ -308,8 +313,8 @@ function OnTime({ c }: { c: Compliance | null }) {
   const rows = [['cleaning', 'Cleaning'], ['pm', 'Preventive maintenance'], ['calibration', 'Calibration'], ['requalification', 'Requalification']] as const;
   const color = (p: number | null) => (p === null ? C.grey : p >= 95 ? C.ready : p >= 85 ? C.due : C.over);
   return (
-    <section className="dash-panel" aria-label="On-time completion">
-      <div className="panel-head"><h2>On-time logbook completion</h2><span className="muted">scheduled activities done before their deadline and verified, last {nDays(c.days)}</span></div>
+    <section className="dash-panel" aria-label="On-time completion" id="on-time">
+      <div className="panel-head"><SectionHead icon="cln" title="On-time logbook completion" sub={`Scheduled activities done before their deadline and verified, last ${nDays(c.days)}`} /></div>
       <div className="ontime">
         <div className="ontime-big"><Gauge value={c.percent} color={color(c.percent)} /><small>{c.onTime} of {c.total} on time</small></div>
         <div className="ontime-rows">
@@ -386,7 +391,7 @@ function Review({ d, onOpen, exceptions, onExceptions }: { d: PendingData | null
 
 const KIND_LABEL: Record<string, string> = { reading: 'Reading out of limits', check: 'Failed check', deviation: 'Deviation note', excursion: 'Live excursion',
   spc: 'Outside validated range', finding: 'Historian finding' };
-const SEV_COLOR: Record<string, string> = { critical: C.over, major: '#d9622b', minor: C.due };
+const SEV_COLOR: Record<string, string> = { critical: C.over, major: 'var(--act-brk)', minor: C.due };
 const limits = (r: AbRow) => (r.low === null && r.high === null ? '' : `${r.low ?? '–'} to ${r.high ?? '–'}`);
 function Abnormal({ d, codeToId, onOpen }: { d: AbData | null; codeToId: (code: string) => number | undefined; onOpen: (id: number) => void }) {
   // D-106: the first 50 rows, then 50 more at a time. D-107: the section is the list only; a row opens its explanation
@@ -572,8 +577,10 @@ export function Home({ me, onOpen, onExceptions }: { me: Me; onOpen: (equipmentI
       )}
       {tab === 'compliance' && ready && (
         <>
-          <OnTime c={compliance} />
+          <nav className="sec-nav" aria-label="On this page"><span>On this page</span><a href="#dues" onClick={jump('dues')}>Dues</a>
+            <a href="#on-time" onClick={jump('on-time')}>On-time completion</a><a href="#plant-status" onClick={jump('plant-status')}>Status of the plant</a></nav>
           <DueColumns items={items} onOpen={onOpen} />
+          <OnTime c={compliance} />
           <StatusGraph items={items} repairs={repairs} onOpen={onOpen} />
           {/* LEAD redesign (17 Dec 2026): the missed limits are on their own page (Exception register); the "In use" list went:
               the status graph above shows what is in use. */}
