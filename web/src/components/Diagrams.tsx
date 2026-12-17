@@ -45,9 +45,9 @@ export function MachineCycle({ equipment, status, entries }: { equipment: Equipm
       <svg ref={ref} viewBox={`0 0 ${W} 132`} role="img" aria-label={`Cleaning cycle: ${steps.map((x) => STEP_LABEL[x]).join(', then ')}. You are here: ${at ? STEP_LABEL[at] : 'outside the cycle'}. ${caption}.`}>
         <defs><marker id="dg-cyc-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" className="dg-arrowhead" /></marker></defs>
         {steps.slice(0, -1).map((x, i) => (
-          <line key={`l${x}`} className="dg-arrow draw" x1={step * i + step / 2 + 28} y1={cy} x2={step * (i + 1) + step / 2 - 30} y2={cy} markerEnd="url(#dg-cyc-arrow)" style={{ ['--d' as string]: `${i * 90}ms` }} />
+          <line key={`l${x}`} className="dg-arrow draw" pathLength={1} x1={step * i + step / 2 + 28} y1={cy} x2={step * (i + 1) + step / 2 - 30} y2={cy} markerEnd="url(#dg-cyc-arrow)" style={{ ['--d' as string]: `${i * 90}ms` }} />
         ))}
-        <path className="dg-arrow dg-return draw" d={`M${W - step / 2} ${cy + 30} C ${W - step / 2} 124, ${step / 2} 124, ${step / 2} ${cy + 32}`} markerEnd="url(#dg-cyc-arrow)" style={{ ['--d' as string]: `${steps.length * 90}ms` }} />
+        <path className="dg-arrow dg-return fade" d={`M${W - step / 2} ${cy + 30} C ${W - step / 2} 124, ${step / 2} 124, ${step / 2} ${cy + 32}`} markerEnd="url(#dg-cyc-arrow)" style={{ ['--d' as string]: `${steps.length * 90}ms` }} />
         {steps.map((x, i) => {
           const cx = step * i + step / 2, on = x === at;
           return (
@@ -103,7 +103,7 @@ export function CleaningTimeBars({ equipment: e, status: s }: { equipment: Equip
     <div className="dg dg-timebars">
       {e.dirtyHoldHours && (
         <TimeBar kind="dirty" act="cal" title={`After use: must be cleaned within ${hText(e.dirtyHoldHours)}`} total={e.dirtyHoldHours} used={dirty}
-          note={dirty === null ? 'Not dirty now' : dirty > e.dirtyHoldHours ? `Ran out ${hText(dirty - e.dirtyHoldHours)} ago` : `${hText(dirty)} used · ${hText(e.dirtyHoldHours - dirty)} left`} />
+          note={dirty === null ? 'Not counting now' : dirty > e.dirtyHoldHours ? `Ran out ${hText(dirty - e.dirtyHoldHours)} ago` : `${hText(dirty)} used · ${hText(e.dirtyHoldHours - dirty)} left`} />
       )}
       {e.cleanHoldHours && (
         <TimeBar kind="clean" act="cln" title={`After cleaning: stays clean for ${hText(e.cleanHoldHours)}`} total={e.cleanHoldHours} used={clean}
@@ -182,14 +182,14 @@ export function ExceptionFlow({ dive }: { dive: boolean }) {
         {box(222, 14, 210, 'cal', 'Waiting for a decision', 'Exception register', 100)}
         {box(484, 14, 228, 'pm', 'Close with a reason', 'e-signature', 200)}
         {box(764, 14, 196, 'ok', 'Decided', 'kept in the audit trail', 300)}
-        <line className="dg-arrow draw" x1="172" y1="41" x2="218" y2="41" markerEnd="url(#dg-flow-arrow)" />
-        <line className="dg-arrow draw" x1="434" y1="41" x2="480" y2="41" markerEnd="url(#dg-flow-arrow)" style={{ ['--d' as string]: '120ms' }} />
-        <line className="dg-arrow draw" x1="714" y1="41" x2="760" y2="41" markerEnd="url(#dg-flow-arrow)" style={{ ['--d' as string]: '240ms' }} />
+        <line className="dg-arrow draw" pathLength={1} x1="172" y1="41" x2="218" y2="41" markerEnd="url(#dg-flow-arrow)" />
+        <line className="dg-arrow draw" pathLength={1} x1="434" y1="41" x2="480" y2="41" markerEnd="url(#dg-flow-arrow)" style={{ ['--d' as string]: '120ms' }} />
+        <line className="dg-arrow draw" pathLength={1} x1="714" y1="41" x2="760" y2="41" markerEnd="url(#dg-flow-arrow)" style={{ ['--d' as string]: '240ms' }} />
         {dive && <>
           {box(484, 96, 228, 'req', 'Send to DIVE', 'instead of closing here', 250)}
           {box(764, 96, 196, 'use', 'Investigated in DIVE', 'CAPA in QMS', 350)}
-          <path className="dg-arrow draw" d="M327 70 C 327 123, 400 123, 480 123" markerEnd="url(#dg-flow-arrow)" style={{ ['--d' as string]: '300ms' }} />
-          <line className="dg-arrow draw" x1="714" y1="123" x2="760" y2="123" markerEnd="url(#dg-flow-arrow)" style={{ ['--d' as string]: '360ms' }} />
+          <path className="dg-arrow draw" pathLength={1} d="M327 70 C 327 123, 400 123, 480 123" markerEnd="url(#dg-flow-arrow)" style={{ ['--d' as string]: '300ms' }} />
+          <line className="dg-arrow draw" pathLength={1} x1="714" y1="123" x2="760" y2="123" markerEnd="url(#dg-flow-arrow)" style={{ ['--d' as string]: '360ms' }} />
           <text x="338" y="112" className="dg-or">or</text>
         </>}
       </svg>

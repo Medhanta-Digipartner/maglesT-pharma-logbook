@@ -136,3 +136,14 @@ describe('LEAD redesign: figures and diagrams', () => {
     expect(hasCleaningCycle(eq({ cleanHoldHours: null, dirtyHoldHours: null }))).toBe(false);
   });
 });
+
+describe('LEAD redesign: Exception register words', () => {
+  it('shows plain words for the hold labels and keeps the others', async () => {
+    const { plainLimit, excType } = await import('../web/src/components/Exceptions.js');
+    expect(plainLimit('Clean hold expired')).toBe('Clean status ran out');
+    expect(plainLimit('Dirty hold expired')).toBe('Not cleaned in time after use');
+    expect(plainLimit('Calibration overdue')).toBe('Calibration overdue');
+    expect(excType('Dirty hold expired')).toBe('cln');
+    expect(excType('Calibration overdue')).toBe('cal');
+  });
+});

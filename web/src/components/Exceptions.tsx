@@ -23,6 +23,11 @@ export const OVERDUE_PAGE = 25;
 // LEAD redesign (owner, 17 Dec 2026): each missed limit's activity, by its label, for the type chips and colours.
 export type ExcType = 'cln' | 'pm' | 'cal' | 'req' | 'other';
 export const EXC_TYPE_LABEL: Record<ExcType, string> = { cln: 'Cleaning', pm: 'Maintenance', cal: 'Calibration', req: 'Requalification', other: 'Other' };
+// Plain words for the register's labels (the stored record keeps the server's label; only the screen text changes).
+const PLAIN_LIMIT: Record<string, string> = {
+  'Clean hold expired': 'Clean status ran out', 'Dirty hold expired': 'Not cleaned in time after use', 'Scheduled cleaning missed': 'Scheduled cleaning missed',
+};
+export const plainLimit = (label: string) => PLAIN_LIMIT[label] ?? label;
 export function excType(label: string): ExcType {
   if (/clean|dirty|steril|glove|decontam|sip/i.test(label)) return 'cln';
   if (/calibrat/i.test(label)) return 'cal';
@@ -97,7 +102,7 @@ export function Exceptions({ data, onOpen, onChanged }: { data: Overdue; onOpen:
           <button aria-pressed={view === 'decided'} className={view === 'decided' ? 'on' : ''} disabled={busy} title="decided in the last 90 days" onClick={() => void pick('decided')}>
             Decided <span className="pill">{data.decided}</span></button>
         </div></div>
-      <p className="muted small">Each missed limit is closed here (reason and e-signature) or sent to DIVE{data.mayDecide ? '' : ', by a person who may decide exceptions'}.</p>
+      {!data.mayDecide && <p className="muted">Only a person who may decide exceptions can close a missed limit or send it to DIVE.</p>}
       {types.length > 1 && (
         <div className="exc-filters" role="group" aria-label="Type">
           <button type="button" className={type === 'all' ? 'exc-chip on' : 'exc-chip'} aria-pressed={type === 'all'} onClick={() => setType('all')}>All {loaded.length}</button>
@@ -114,7 +119,7 @@ export function Exceptions({ data, onOpen, onChanged }: { data: Overdue; onOpen:
           {events.map((e) => (
           <tr key={e.id} className={`act-${excType(e.label)}`}>
             <td><button className="link" onClick={() => onOpen(e.equipmentId)}><strong>{e.code}</strong></button> {e.name}</td>
-            <td><span className="exc-type">{e.label}</span></td><td>{plantTime(e.dueAt)}</td>
+            <td><span className="exc-type" title={e.label !== plainLimit(e.label) ? `Recorded as: ${e.label}` : undefined}>{plainLimit(e.label)}</span></td><td>{plantTime(e.dueAt)}</td>
             <td>
               <Outcome e={e} linked={data.linked} />
               {!e.decision && data.mayDecide && (
