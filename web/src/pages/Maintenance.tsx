@@ -110,14 +110,14 @@ function PlanDialog({ x, onDone, onCancel }: { x: Rec; onDone: (id: number) => v
 }
 
 // ---------------------------------------------------------------- the machine's condition (machine page)
-interface Watch {
+export interface Watch {
   id: number; equipmentId: number; tagId: number; tag: string; unit: string; modeKey: string; modeName: string; threshold: number | null; thresholdRel: number | null;
   direction: string; createdBy: string; createdAt: string; approvedBy: string | null; approvedAt: string | null; analysedAt: string | null; contentHash: string; mayApprove: boolean;
   result: { status: string; rul_days?: number | null; rul_range_days?: (number | null)[] | null; rate_days?: number | null; threshold?: number | null; current?: number | null;
     baseline?: { median?: number } | null; progress?: number | null; note?: string; series?: { t: number[]; value: (number | null)[] }; curve?: { t: number[]; value: (number | null)[] } } | null;
 }
 interface LiveTag { id: number; equipmentId: number; connection: string; name: string; unit: string; role: string; dataType: string; lastTs: string | null; lastValue: number | null; lastText: string | null; lastQuality: number | null }
-const STATUS_TEXT: Record<string, string> = { normal: 'Normal', watch: 'Watch: starting to change', warn: 'Warning: plan the work', alarm: 'Alarm: act now', sensor_suspect: 'Sensor suspect', insufficient_data: 'Not enough data yet' };
+export const STATUS_TEXT: Record<string, string> = { normal: 'Normal', watch: 'Watch: starting to change', warn: 'Warning: plan the work', alarm: 'Alarm: act now', sensor_suspect: 'Sensor suspect', insufficient_data: 'Not enough data yet' };
 const STATUS_CLASS: Record<string, string> = { normal: 'chip-ok', watch: 'chip-warn', warn: 'chip-bad', alarm: 'chip-bad', sensor_suspect: 'chip-warn', insufficient_data: 'chip-off' };
 const QUALITY = ['Good', 'Uncertain', 'Bad'];
 const fig = (v: number | null | undefined) => (v == null ? '—' : String(Math.round(v * 100) / 100));

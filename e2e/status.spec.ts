@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { cleanVerified, logIn, logOut, newEquipment, openLogbook, owner, recordAndVerify, sign, statusBar, newEntry } from './helpers.js';
+import { cleanVerified, logIn, logOut, newEquipment, openLogbook, owner, recordAndVerify, sign, statusBar, newEntry, entryCard } from './helpers.js';
 
 async function tryUse(page: Page, batch: string) {
   await newEntry(page, 'Operation (use)');
@@ -49,7 +49,7 @@ test('LB-06: a breakdown takes equipment out of service until QA releases it', a
   await expect(dialog.getByRole('heading')).toHaveText('Sign: Released');
   await sign(dialog, 'qa1');
   await expect(statusBar(page)).toContainText('Clean');
-  await expect(page.getByRole('row').filter({ hasText: 'Maintenance / breakdown' })).toContainText('Released: QA1');
+  await expect(entryCard(page, 'Maintenance / breakdown')).toContainText('Released: QA1');
   await logOut(page);
 
   await logIn(page, 'op1');

@@ -13,7 +13,7 @@ test('PL-01: the sign-in page sends people to core; after sign-on Home shows the
   await expect(page.getByLabel('Password')).toHaveCount(0);
 
   await logIn(page, 'op1');
-  await expect(page.getByRole('heading', { name: 'Home' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Logbook analytics' })).toBeVisible();
   await expect(page.locator('.who')).toContainText('OP1');
   await expect(page.getByRole('button', { name: 'Users' })).toHaveCount(0);
   await logOut(page);

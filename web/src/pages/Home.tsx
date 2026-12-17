@@ -1,7 +1,7 @@
 import { explain, KIND_WORD, type AbRow } from './explain.js';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Exceptions, OVERDUE_PAGE, type Overdue } from '../components/Exceptions.js';
-import { api, nDays, useOf, daysLeft, DEADLINE_LABEL, plantDay, plantTime, timeLeft, timeText, TYPE_LABEL, type Due, type Entry, type Equipment, type EquipmentStatus, type Me } from '../api.js';
+import { OVERDUE_PAGE, type Overdue } from '../components/Exceptions.js';
+import { api, nDays, useOf, daysLeft, DEADLINE_LABEL, plantDay, plantTime, timeLeft, timeText, type Due, type Entry, type Equipment, type EquipmentStatus, type Me } from '../api.js';
 import { serverNow } from '../clock.js';
 
 // Owner 2026-11-13 (D-41): the home dashboard.
@@ -215,13 +215,25 @@ type Group = 'equipment' | 'instrument' | 'area' | 'system';
 const KINDS: { key: Group; label: string }[] = [
   { key: 'equipment', label: 'Equipment' }, { key: 'instrument', label: 'Instruments' }, { key: 'area', label: 'Areas' }, { key: 'system', label: 'Engineering systems' }];
 const groupOfEq = (e: Equipment): Group => e.group ?? e.kind;
+// LEAD redesign (owner, 17 Dec 2026): each due in plain words, a one-line explanation on top, and the columns that have
+// nothing due folded into one "nothing due" line (no tall empty boxes).
+export const DUE_SHARE = 85;
+export function deadlineWords(d: { kind: 'dirty_hold' | 'clean_hold' | 'frequency'; at: string; overdue: boolean }, now?: number): string {
+  const t = timeLeft(d.at, now);
+  if (d.kind === 'dirty_hold') return d.overdue ? `Should have been cleaned ${t} ago: clean it now` : `Must be cleaned within ${t}`;
+  if (d.kind === 'clean_hold') return d.overdue ? `Clean status ran out ${t} ago: clean before use` : `Clean status ends in ${t}: use it or clean again`;
+  return d.overdue ? `Scheduled cleaning is ${t} late` : `Scheduled cleaning due in ${t}`;
+}
+export function dueWords(d: Pick<Due, 'due' | 'overdue'>): string {
+  return d.overdue ? `Was due ${plantDay(d.due)}: ${daysLeft(d.due)}` : `Due ${plantDay(d.due)}: ${daysLeft(d.due)}`;
+}
 function DueColumns({ items, onOpen }: { items: Item[]; onOpen: (id: number) => void }) {
   const [kind, setKind] = useState<'all' | Group>('all');
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const cleaning = items.filter((i) => i.st.deadline && (i.st.deadline.overdue || i.st.deadline.soon))
-    .map((i) => ({ i, over: i.st.deadline!.overdue, when: i.st.deadline!.at, text: `${DEADLINE_LABEL[i.st.deadline!.kind]} · ${i.st.deadline!.overdue ? `overdue by ${timeLeft(i.st.deadline!.at)}` : `ends in ${timeLeft(i.st.deadline!.at)}`}` }));
+    .map((i) => ({ i, over: i.st.deadline!.overdue, when: i.st.deadline!.at, text: deadlineWords(i.st.deadline!) }));
   const col = (k: Due['kind']) => items.flatMap((i) => i.st.dues.filter((d) => d.kind === k && (d.overdue || d.soon))
-    .map((d) => ({ i, over: d.overdue, when: d.due, text: `${plantDay(d.due)} · ${daysLeft(d.due)}` })));
+    .map((d) => ({ i, over: d.overdue, when: d.due, text: dueWords(d) })));
   const cols = [
     { key: 'cleaning', title: 'Cleaning', rows: cleaning }, { key: 'pm', title: 'Preventive maintenance', rows: col('pm') },
     { key: 'cal', title: 'Calibration', rows: col('calibration') }, { key: 'rq', title: 'Requalification', rows: col('requalification') },
@@ -230,40 +242,49 @@ function DueColumns({ items, onOpen }: { items: Item[]; onOpen: (id: number) => 
   const n = (k: string) => all.filter((r) => k === 'all' || groupOfEq(r.i.eq) === k).length;
   // Only the groups that have dues get a chip (a site without engineering systems sees no empty chip).
   const chips = (['all', ...KINDS.map((k) => k.key)] as const).filter((k) => k === 'all' || k === kind || n(k) > 0);
-  const row = (r: (typeof cleaning)[number], key: string) => (
-    <button key={key} className={r.over ? 'due-row over' : 'due-row'} onClick={() => onOpen(r.i.eq.id)}>
-      <span className="due-code">{r.i.eq.code}</span><span className="due-name" title={r.i.eq.name}>{r.i.eq.name}</span><span className="due-when">{r.text}</span>
-    </button>
-  );
+  const shownCols = cols.map((c) => ({ ...c, rows: [...c.rows].filter((r) => kind === 'all' || groupOfEq(r.i.eq) === kind).sort((a, b) => Number(b.over) - Number(a.over) || a.when.localeCompare(b.when)) }));
+  const withDues = shownCols.filter((c) => c.rows.length);
+  const empty = shownCols.filter((c) => !c.rows.length);
   return (
     <section className="dash-panel" aria-label="Dues">
-      <div className="panel-head"><h2>Dues</h2><span className="muted">due once 85 % of the allowed time has passed</span>
+      <div className="panel-head"><h2>Dues</h2>
         <div className="chips" role="tablist" aria-label="Dues of">
           {chips.map((k) => (
             <button key={k} role="tab" aria-selected={kind === k} className={kind === k ? 'scope-chip on' : 'scope-chip'} onClick={() => setKind(k)}>
               {k === 'all' ? 'All' : KINDS.find((x) => x.key === k)!.label} <b className="chip-n">{n(k)}</b></button>))}
         </div></div>
-      <div className="due-cols">
-        {cols.map((c) => {
-          const rows = [...c.rows].filter((r) => kind === 'all' || groupOfEq(r.i.eq) === kind).sort((a, b) => Number(b.over) - Number(a.over) || a.when.localeCompare(b.when));
-          const over = rows.filter((r) => r.over).length;
-          const groups = KINDS.filter((k) => kind === 'all' || k.key === kind).map((k) => ({ ...k, rows: rows.filter((r) => groupOfEq(r.i.eq) === k.key) })).filter((g) => g.rows.length);
-          return (
-            <div key={c.key} className="due-col" aria-label={`${c.title} dues`}>
-              <div className="due-col-head"><h3>{c.title}</h3>
-                <span className="pill bad" hidden={!over}>{over} overdue</span><span className="pill warn" hidden={rows.length - over === 0}>{rows.length - over} due</span></div>
-              {rows.length === 0 ? <p className="all-good small"><span aria-hidden="true">✓</span> Nothing due</p> : groups.map((g) => (
-                <div key={g.key} className="due-group">
-                  <h4>{g.label} <span>{g.rows.length}</span></h4>
-                  {(open[`${c.key}-${g.key}`] ? g.rows : g.rows.slice(0, 6)).map((r, i) => row(r, `${g.key}-${i}`))}
-                  {g.rows.length > 6 && <button className="link due-more" onClick={() => setOpen({ ...open, [`${c.key}-${g.key}`]: !open[`${c.key}-${g.key}`] })}>
-                    {open[`${c.key}-${g.key}`] ? 'Show fewer' : `Show all ${g.rows.length}`}</button>}
-                </div>
-              ))}
-            </div>
-          );
-        })}
-      </div>
+      <p className="dues-explain">Activities coming due soon or already late. An item appears here once {DUE_SHARE}% of its allowed time has passed.
+        <span className="dues-legend"><span><i className="l-late" />late</span><span><i className="l-soon" />due soon</span></span></p>
+      {withDues.length > 0 && (
+        <div className="dues-grid">
+          {withDues.map((c) => {
+            const over = c.rows.filter((r) => r.over).length;
+            const groups = KINDS.filter((k) => kind === 'all' || k.key === kind).map((k) => ({ ...k, rows: c.rows.filter((r) => groupOfEq(r.i.eq) === k.key) })).filter((g) => g.rows.length);
+            return (
+              <div key={c.key} className="dues-col" aria-label={`${c.title} dues`}>
+                <div className="dues-col-head"><h3>{c.title}</h3>
+                  <span className="pill bad" hidden={!over}>{over} late</span><span className="pill warn" hidden={c.rows.length - over === 0}>{c.rows.length - over} due soon</span></div>
+                {groups.map((g) => (
+                  <div key={g.key} className="dues-group">
+                    {groups.length > 1 && <h4>{g.label} <span>{g.rows.length}</span></h4>}
+                    {(open[`${c.key}-${g.key}`] ? g.rows : g.rows.slice(0, 6)).map((r, i) => (
+                      <button key={`${g.key}-${i}`} className={r.over ? 'due-card2 over' : 'due-card2'} onClick={() => onOpen(r.i.eq.id)}>
+                        <span className="dc-top"><span className="dc-code">{r.i.eq.code}</span><span className="dc-name" title={r.i.eq.name}>{r.i.eq.name}</span></span>
+                        <span className="dc-what">{r.text}</span>
+                      </button>
+                    ))}
+                    {g.rows.length > 6 && <button className="link due-more" onClick={() => setOpen({ ...open, [`${c.key}-${g.key}`]: !open[`${c.key}-${g.key}`] })}>
+                      {open[`${c.key}-${g.key}`] ? 'Show fewer' : `Show all ${g.rows.length}`}</button>}
+                  </div>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {empty.length > 0 && (
+        <p className="dues-none">{withDues.length === 0 ? 'Nothing is due:' : 'Nothing due in'} {empty.map((c) => <span key={c.key} className="ok"><span aria-hidden="true">✓</span>{c.title}</span>)}</p>
+      )}
     </section>
   );
 }
@@ -332,8 +353,8 @@ function Review({ d, onOpen, exceptions, onExceptions }: { d: PendingData | null
           {exceptions > 0 && (
             <button className="pending-row late exceptions-row" onClick={onExceptions}>
               <span className="age-dot late" aria-hidden="true" />
-              <span className="pending-what"><strong>{exceptions} missed {exceptions === 1 ? 'limit' : 'limits'}</strong> waiting for your decision<small>Close each with a reason and e-signature, or send it to DIVE (Compliance tab)</small></span>
-              <span className="pending-age">Open<small>Compliance tab</small></span>
+              <span className="pending-what"><strong>{exceptions} missed {exceptions === 1 ? 'limit' : 'limits'}</strong> waiting for your decision<small>Close each with a reason and e-signature, or send it to DIVE</small></span>
+              <span className="pending-age">Open<small>Exception register</small></span>
             </button>
           )}
           {(exceptions === 0 || d.forMe.length > 0) && <PendingList rows={d.forMe} onOpen={onOpen} empty="Nothing waiting for you." />}
@@ -473,7 +494,7 @@ function BatchDrawer({ number, codeToId, onClose, onOpen }: { number: string; co
   );
 }
 
-export function Home({ me, onOpen }: { me: Me; onOpen: (equipmentId: number) => void }) {
+export function Home({ me, onOpen, onExceptions }: { me: Me; onOpen: (equipmentId: number) => void; onExceptions: () => void }) {
   const [tab, setTab] = useState<Tab>('compliance');
   const [equipment, setEquipment] = useState<Equipment[]>([]);
   const [statuses, setStatuses] = useState<EquipmentStatus[]>([]);
@@ -509,16 +530,11 @@ export function Home({ me, onOpen }: { me: Me; onOpen: (equipmentId: number) => 
   const byId = new Map(equipment.map((e) => [e.id, e]));
   // PL-08: retired items are left out of every list and count (never dirty or due a cleaning).
   const items: Item[] = statuses.flatMap((st) => { const eq = byId.get(st.equipmentId); return eq?.active && st.state !== 'retired' ? [{ eq, st }] : []; });
-  const code = (id: number) => byId.get(id)?.code ?? '';
   const inProgress = open.filter((e) => e.inProgress);
   // J-8 / R13-1: the "In use" panel lists exactly the items the status tile counts as "In use" (inUseNow): uses for a batch
   // or analysis, in the Logbook or open in another product (TrueBatch, QLIMS, which have no Logbook entry), and breakdown
   // repairs in progress. A change over in progress has its own tile.
   const repairs: Repairs = new Map(inProgress.filter((e) => e.logbookType === 'maintenance').map((e) => [e.equipmentId, e]));
-  const inUseItems = items.filter((i) => inUseNow(i, repairs));
-  const nInUse = inUseItems.length;
-  const useEntry = (i: Item) => (i.st.inUse?.entryId ? open.find((e) => e.id === i.st.inUse!.entryId) : undefined)
-    ?? inProgress.find((e) => e.equipmentId === i.eq.id && e.logbookType === 'equipment_use');
   // Plant time (IST), not the browser's zone: a browser elsewhere still greets by the plant's clock.
   const hour = Number(serverNow().toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hourCycle: 'h23' }));
   const pct = compliance?.percent;
@@ -534,7 +550,7 @@ export function Home({ me, onOpen }: { me: Me; onOpen: (equipmentId: number) => 
     <>
       <div className="home-head">
         <div>
-          <h1>Home</h1>
+          <h1>Logbook analytics</h1>
           <p className="greeting">Good {hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening'}, {me.fullName.split(' (')[0]}. Here is how the plant stands right now.</p>
         </div>
         {updated && <span className="updated">Updated {plantTime(updated)}</span>}
@@ -559,33 +575,12 @@ export function Home({ me, onOpen }: { me: Me; onOpen: (equipmentId: number) => 
           <OnTime c={compliance} />
           <DueColumns items={items} onOpen={onOpen} />
           <StatusGraph items={items} repairs={repairs} onOpen={onOpen} />
-          {/* D-80: missed limits are exceptions, closed here or sent to DIVE. */}
-          {raised && raised.waiting + raised.decided > 0 && <Exceptions data={raised} onOpen={onOpen} onChanged={() => void load()} />}
-          <section className="dash-panel" aria-label="In use">
-            <div className="panel-head"><h2>In use</h2><span className="pill">{nInUse}</span></div>
-            {nInUse === 0 ? <p className="all-good"><span aria-hidden="true">✓</span> Nothing in use: no batch or analysis use and no repair in progress.</p> : (
-              <table className="plain-table">
-                <thead><tr><th>Item</th><th>Activity</th><th>Since</th><th>Done by</th></tr></thead>
-                <tbody>{inUseItems.map((i) => {
-                  const repair = repairs.get(i.eq.id), use = i.st.inUse, entry = use ? useEntry(i) : undefined;
-                  const other = use && use.source !== 'Logbook';
-                  const usage = other ? `${useOf(use.source) === 'analysis' ? 'Analysis' : 'Batch'} ${use.batch ?? ''}${use.stage ? ` · ${use.stage}` : ''}`.trim()
-                    : entry ? `${TYPE_LABEL[entry.logbookType]}${entry.batch ? ` · batch ${entry.batch}` : ''}` : `In use${use?.batch ? ` · batch ${use.batch}` : ''}`;
-                  const what = [repair && 'Repair (breakdown)', (use || !repair) && usage].filter(Boolean).join(' · ');
-                  const since = repair && (!use || repair.activityStart < use.since) ? repair.activityStart : use?.since ?? entry?.activityStart ?? repair?.activityStart;
-                  const by = [repair?.enteredBy, use && (other ? `in ${use.source}` : entry?.enteredBy)].filter(Boolean).join(' · ');
-                  return (
-                    <tr key={i.eq.id} className="clickable" onClick={() => onOpen(i.eq.id)}>
-                      <td className="nowrap"><strong>{i.eq.code}</strong></td><td>{what}</td><td>{since ? plantTime(since) : ''}</td><td>{by}</td>
-                    </tr>);
-                })}</tbody>
-              </table>
-            )}
-          </section>
+          {/* LEAD redesign (17 Dec 2026): the missed limits are on their own page (Exception register); the "In use" list went:
+              the status graph above shows what is in use. */}
         </>
       )}
       {tab === 'abnormal' && <Abnormal d={abnormal} codeToId={(c) => equipment.find((e) => e.code === c)?.id} onOpen={onOpen} />}
-      {tab === 'review' && <Review d={pending} onOpen={onOpen} exceptions={raised?.mayDecide ? raised.waiting : 0} onExceptions={() => setTab('compliance')} />}
+      {tab === 'review' && <Review d={pending} onOpen={onOpen} exceptions={raised?.mayDecide ? raised.waiting : 0} onExceptions={onExceptions} />}
     </>
   );
 }

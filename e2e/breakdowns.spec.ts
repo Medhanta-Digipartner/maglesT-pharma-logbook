@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { apiAs, proofOf, cleanVerified, localTime, logIn, logOut, newEquipment, openLogbook, post, sign, statusBar, newEntry } from './helpers.js';
+import { apiAs, proofOf, cleanVerified, localTime, logIn, logOut, newEquipment, openLogbook, post, sign, statusBar, newEntry, entryCard } from './helpers.js';
 
 test('LB-06: a breakdown with parts is verified and released, then shows in the register with its downtime and on the history card', async ({ page }) => {
   const { id, code } = await newEquipment({ name: 'Fluid bed dryer', location: 'Granulation' });
@@ -87,7 +87,7 @@ test('LB-06: a breakdown reported while the repair is open is completed later, s
   await sign(form, 'op1', 'Sign and save');
   await expect(form).toHaveCount(0);
   await expect(statusBar(page)).toContainText('Out of service');
-  await expect(page.getByRole('row').filter({ hasText: 'Main drive trips' })).toContainText('In progress');
+  await expect(entryCard(page, 'Main drive trips')).toContainText('In progress');
   await logOut(page);
 
   await logIn(page, 'eng1');
@@ -101,8 +101,8 @@ test('LB-06: a breakdown reported while the repair is open is completed later, s
   await form.getByLabel('Done by').selectOption('in_house');
   await sign(form, 'eng1', 'Sign and save');
   await expect(form).toHaveCount(0);
-  const row = page.getByRole('row').filter({ hasText: 'Main drive trips' });
-  await expect(row).toContainText('Awaiting verification');
+  const row = entryCard(page, 'Main drive trips');
+  await expect(row).toContainText('Waiting for a senior to verify');
   await expect(row).toContainText('Performed: ENG1');
 });
 
@@ -141,5 +141,5 @@ test('LB-17: completing a repair keeps the reported occurrence time exactly as s
   await form.getByLabel('Done by').selectOption('in_house');
   await sign(form, 'eng1', 'Sign and save');
   await expect(form).toHaveCount(0);
-  await expect(page.getByRole('row').filter({ hasText: 'Spray gun blocked' })).toContainText('Awaiting verification');
+  await expect(entryCard(page, 'Spray gun blocked')).toContainText('Waiting for a senior to verify');
 });

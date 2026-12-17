@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { api, nDays, useOf, UNSIGNED_OLDER, unsignedOlder, cleaningText, daysLeft, joinParts, type Due, can, ApiError, MEANING_LABEL, plantDay, plantTime, sterileLines, mediaFillLine, TYPE_LABEL, VOICE_LANGUAGE_LABEL, type VoiceConfig, type Entry, type Equipment, type EquipmentStatus, type LogbookTypeInfo, type Me, type Product, type Settings } from '../api.js';
+import { api, nDays, useOf, UNSIGNED_OLDER, unsignedOlder, cleaningText, daysLeft, joinParts, type Due, can, ApiError, MEANING_LABEL, plantDay, plantTime, TYPE_LABEL, VOICE_LANGUAGE_LABEL, type VoiceConfig, type Entry, type Equipment, type EquipmentStatus, type LogbookTypeInfo, type Me, type Product, type Settings } from '../api.js';
 import { SignDialog } from '../components/SignDialog.js';
 import { ReasonDialog } from '../components/ReasonDialog.js';
 import { StatusChip } from '../components/StatusChip.js';
@@ -10,13 +10,14 @@ import { AdviceDialog } from '../components/AdviceDialog.js';
 import { SnapshotDialog } from '../components/Snapshot.js';
 import { CalibrationPanel } from '../components/Calibration.js';
 import { Fields } from '../fields.js';
-import { Reservations, reservationLine } from '../components/Reservations.js';
+import { Reservations } from '../components/Reservations.js';
 import { RaiseDialog, WorkOrderPage, WorkOrdersTab, type WorkOrder } from './WorkOrders.js';
 import { MachineCondition } from './Maintenance.js';
 import { inSelection, LogbookFilter, rememberSelection, rememberedSelection } from '../components/LogbookFilter.js';
 import { QrLabelDialog } from '../components/QrLabel.js';
 import type { Selection } from '../../../shared/taxonomy.js';
 import { serverNow } from '../clock.js';
+import { CalibrationCard, DetailsCard, healthCards, HealthRow, heroState, KindIcon, MachineHealthCard, SignatureList, Timeline } from './MachineView.js';
 
 const CORE_TYPES = ['equipment_use', 'equipment_cleaning', 'change_over', 'maintenance', 'calibration', 'requalification', 'area_cleaning', 'general_log',
   'steriliser_cycle', 'steriliser_test', 'glove_integrity', 'pressure_reading', 'room_move'];
@@ -227,39 +228,96 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
     await load();
   };
 
+  // LEAD redesign (owner, 17 Dec 2026): the item page as the approved mock-up. The buttons each entry offers are the old
+  // table's, with the same rules; the details keep every field, signature, voice note and correction.
+  const entryActions = (e: Entry) => {
+    const breakdown = e.logbookType === 'maintenance' && e.data.kind === 'breakdown';
+    const wo = breakdown ? wos.find((w) => w.entryId === e.entryId) : undefined;
+    const buttons = [
+      e.inProgress && e.logbookType === 'equipment_use' && <button key="end" onClick={() => setEnding(e)}>End use</button>,
+      e.inProgress && e.logbookType === 'change_over' && mayRecord('change_over') && <button key="endco" onClick={() => void endChangeOver(e)}>End change over</button>,
+      e.inProgress && e.logbookType === 'maintenance' && mayRecord('maintenance') && <button key="repair" onClick={() => setForm({ type: 'maintenance', completing: e })}>Complete repair</button>,
+      e.awaitingVerification && isVerifier && !e.inProgress && <button key="verify" className="primary" onClick={() => setVerifying(e)}>Verify</button>,
+      breakdown && can(me, 'breakdown.release') && e.signatures.some((g) => g.meaning === 'verified') && !e.signatures.some((g) => g.meaning === 'released') &&
+        <button key="release" className="primary" onClick={() => void startRelease(e)}>Release to service</button>,
+      breakdown && <button key="snap" onClick={() => setSnapping(e.id)}>📈 Machine readings</button>,
+      breakdown && can(me, 'advice.ask') && inForce.has('breakdown_advice') && <button key="advice" onClick={() => setAdvising(e.id)}>💡 Suggest from history</button>,
+      breakdown && can(me, 'workorder.raise') && (wo
+        ? <button key="wo" onClick={() => { setWoOpen(wo.id); setTab('workorders'); }}>Work order {wo.number}</button>
+        : <button key="wo" onClick={() => setRaisingFor(e)}>Raise work order</button>),
+      e.mayCorrect && !e.inProgress && <button key="correct" onClick={() => setForm({ type: e.logbookType, correcting: e })}>Correct</button>,
+      e.version > 1 && <button key="history" onClick={async () => setHistory(await api<Entry[]>('GET', `/api/entries/${e.id}/versions`))}>History</button>,
+    ].filter(Boolean);
+    return buttons.length ? <>{buttons}</> : null;
+  };
+  const entryDetails = (e: Entry) => (
+    <div className="tl-details">
+      <p className="muted small">{TYPE_LABEL[e.logbookType]} · {plantTime(e.activityStart)}{e.activityEnd && e.activityEnd !== e.activityStart && <> to {plantTime(e.activityEnd)}</>}
+        {' · '}entered by {e.enteredBy}, {plantTime(e.enteredAt)} · version {e.version}</p>
+      {e.batch && <p className="small">{joinParts([productName(e.productId), `batch ${e.batch}`])}</p>}
+      <Summary e={e} full products={products} />
+      <VoiceLinks e={e} onOpen={setListening} />
+      {e.late && <p className="small">Late because: {e.lateReason}</p>}
+      {e.change === 'corrected' && <p className="muted small">Corrected (version {e.version}): {e.correctionReason}</p>}
+      <SignatureList e={e} />
+      {unsignedOlder(e) && <p className="muted small">{UNSIGNED_OLDER}</p>}
+    </div>
+  );
+  const breakdownActivity = activities.find((a) => a.key === 'breakdown');
+  const hero = status ? heroState(status) : null;
+  const lastBatchText = lastBatch(status, entries);
+  const lastUse = entries.filter((x) => x.logbookType === 'equipment_use' && x.productId).sort((a, b) => b.activityStart.localeCompare(a.activityStart))[0];
+  const placeLine = joinParts([equipment.type, status?.room ?? equipment.location, equipment.sterile ? 'Sterile' : '', equipment.classified ? 'Classified room' : '',
+    equipment.grade ? `Grade ${equipment.grade}` : '']);
+
   return (
-    <>
-      <button className="link dark" onClick={onBack}>← All equipment</button>
-      <div className="row between">
-        <h1>{equipment.code} · {equipment.name}{!equipment.active && <> <span className="chip chip-bad">Retired</span></>}</h1>
-        {/* LB-12: a retired item gets no new label. */}
-        {equipment.active && <button className="button" onClick={() => setShowLabel(true)}>Print QR label</button>}
-      </div>
+    <div className="mp">
+      <nav className="mp-crumb" aria-label="Back"><button className="link dark" onClick={onBack}>← All equipment</button>{equipment.location && <span> · {equipment.location}</span>}</nav>
       {showLabel && <QrLabelDialog items={[{ code: equipment.code, name: equipment.name, qrUrl: equipment.qrUrl }]} onClose={() => setShowLabel(false)} />}
-      {/* LB-12: the parts joined with " · ", never a leading dot when there is no room. */}
-      <p className="muted">{itemLine(equipment)}</p>
-      {status && (
-        <div className={`statusbar ${status.blockers.length ? 'blocked' : 'fit'}`}>
-          <StatusChip status={status} />
-          {status.inUse && <span>{useOf(status.inUse.source) === 'analysis' ? 'Analysis' : 'Batch'} {status.inUse.batch} {status.inUse.stage && `· ${status.inUse.stage}`}{status.inUse.source !== 'Logbook' && ` · in ${status.inUse.source}`} since {plantTime(status.inUse.since)}</span>}
-          {!status.inUse && status.lastTrueBatchUse && <span>Last used by {useOf(status.lastTrueBatchUse.source)} {status.lastTrueBatchUse.batch} in {status.lastTrueBatchUse.source}{status.lastTrueBatchUse.step && ` (${status.lastTrueBatchUse.step})`}, ended {plantTime(status.lastTrueBatchUse.endedAt)}</span>}
-          {status.cleanUntil && !status.blockers.length && <span>Clean until {plantTime(status.cleanUntil)}</span>}
-          {sterileLines(status).map((l) => <span key={l}>{l}</span>)}
-          {mediaFillLine(status) && <span>{mediaFillLine(status)}</span>}
-          {status.calibrationDue && <span>Calibration due {plantDay(status.calibrationDue)}</span>}
-          {status.reservation && !status.reservation.now && <span>{reservationLine(status.reservation, 'Next reservation')}</span>}
-          {[...status.blockers, ...status.warnings].map((b) => <span key={b} className="reason">{b}</span>)}
+      <section className="mp-hero" aria-label="Item">
+        <div className="mp-icon"><KindIcon kind={equipment.kind} /></div>
+        <div className="mp-title">
+          <h1><span className="mp-code">{equipment.code}</span> {equipment.name}{!equipment.active && <> <span className="chip chip-bad">Retired</span></>}</h1>
+          {placeLine && <p className="mp-place">{placeLine}</p>}
         </div>
-      )}
-      {status && <UseCheck status={status} requalEveryMonths={equipment.requalificationFrequencyMonths} />}
-      <div className="subtabs">
-        <button className={tab === 'log' ? 'on' : ''} onClick={() => setTab('log')}>Logbook</button>
-        <button className={tab === 'history' ? 'on' : ''} onClick={() => setTab('history')}>History card</button>
-        <button className={tab === 'reservations' ? 'on' : ''} onClick={() => setTab('reservations')}>Reservations</button>
-        <button className={tab === 'workorders' ? 'on' : ''} onClick={() => { setWoOpen(null); setTab('workorders'); }}>Work orders{woCount(wos)}</button>
-        {equipment.kind !== 'area' && <button className={tab === 'condition' ? 'on' : ''} onClick={() => setTab('condition')}>Predictive maintenance</button>}
-        {calApplies && <button className={tab === 'calibration' ? 'on' : ''} onClick={() => setTab('calibration')}>Predictive calibration</button>}
+        <div className="mp-right">
+          <div className="mp-state statusbar">
+            {hero && status && <>
+              <span className={`mp-big tone-${hero.tone}`}><i aria-hidden="true" />{hero.text}</span>
+              {hero.until && <span className="mp-until">{hero.until}</span>}
+              {!status.inUse && status.lastTrueBatchUse && <span className="mp-until">Last used by {useOf(status.lastTrueBatchUse.source)} {status.lastTrueBatchUse.batch} in {status.lastTrueBatchUse.source}{status.lastTrueBatchUse.step && ` (${status.lastTrueBatchUse.step})`}, ended {plantTime(status.lastTrueBatchUse.endedAt)}</span>}
+              {status.calibrationDue && <span className="mp-until">Calibration due {plantDay(status.calibrationDue)}</span>}
+              {[...status.blockers, ...status.warnings].map((b) => <span key={b} className="mp-reason">{b}</span>)}
+            </>}
+          </div>
+          <div className="mp-acts">
+            {!equipment.active && <p className="muted">Retired: not active in master data. No new entries (no cleaning or use) are taken.</p>}
+            {equipment.active && switchedOn.length === 0 && <p className="muted">No logbook types are switched on for this item yet.</p>}
+            {equipment.active && breakdownActivity && (
+              <button type="button" className="mp-btn-sec" onClick={() => setForm({ type: breakdownActivity.type, preset: breakdownActivity.preset })}>Report breakdown</button>
+            )}
+            {equipment.active && activities.length > 0 && (
+              <form className="mp-new" onSubmit={(ev) => { ev.preventDefault(); const a = ACTIVITIES.find((x) => x.key === activity); if (a) setForm({ type: a.type, preset: a.preset }); }}>
+                <select value={activity} onChange={(ev) => setActivity(ev.target.value)} aria-label="Activity">
+                  <option value="">Choose the activity…</option>
+                  {activities.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}
+                </select>
+                <button className="primary" type="submit" disabled={!activity}>+ New entry</button>
+              </form>
+            )}
+          </div>
+        </div>
+      </section>
+      {status && <HealthRow cards={healthCards(equipment, status, entries)} />}
+      <div className="mp-views" role="group" aria-label="Item views">
+        <button aria-pressed={tab === 'log'} className={tab === 'log' ? 'on' : ''} onClick={() => setTab('log')}>What happened</button>
+        <button aria-pressed={tab === 'history'} className={tab === 'history' ? 'on' : ''} onClick={() => setTab('history')}>History card</button>
+        <button aria-pressed={tab === 'reservations'} className={tab === 'reservations' ? 'on' : ''} onClick={() => setTab('reservations')}>Reservations</button>
+        <button aria-pressed={tab === 'workorders'} className={tab === 'workorders' ? 'on' : ''} onClick={() => { setWoOpen(null); setTab('workorders'); }}>Work orders{woCount(wos)}</button>
+        {equipment.kind !== 'area' && <button aria-pressed={tab === 'condition'} className={tab === 'condition' ? 'on' : ''} onClick={() => setTab('condition')}>Predictive maintenance</button>}
+        {calApplies && <button aria-pressed={tab === 'calibration'} className={tab === 'calibration' ? 'on' : ''} onClick={() => setTab('calibration')}>Predictive calibration</button>}
       </div>
+      {error && <p className="error">{error}</p>}
       {tab === 'calibration' && <CalibrationPanel equipmentId={equipment.id} onOpenWorkOrder={(id) => { setWoOpen(id); setTab('workorders'); }} />}
       {tab === 'condition' && <MachineCondition equipment={equipment} me={me} onOpenWorkOrder={(id) => { setWoOpen(id); setTab('workorders'); }} empty />}
       {tab === 'history' && <HistoryCard me={me} equipment={equipment} products={products} />}
@@ -267,87 +325,17 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
       {tab === 'workorders' && (woOpen !== null
         ? <WorkOrderPage me={me} id={woOpen} onBack={() => { setWoOpen(null); void load(); }} onOpenItem={() => { setWoOpen(null); setTab('log'); }} />
         : <WorkOrdersTab me={me} equipment={equipment} dues={status?.dues ?? []} onOpen={setWoOpen} />)}
-      {tab === 'log' && <>
-      <div className="row">
-        {!equipment.active && <p className="muted">Retired: not active in master data. No new entries (no cleaning or use) are taken.</p>}
-        {equipment.active && activities.length > 0 && (
-          <form className="new-entry" onSubmit={(ev) => { ev.preventDefault(); const a = ACTIVITIES.find((x) => x.key === activity); if (a) setForm({ type: a.type, preset: a.preset }); }}>
-            <label>Activity
-              <select value={activity} onChange={(ev) => setActivity(ev.target.value)} aria-label="Activity">
-                <option value="">Choose the activity…</option>
-                {activities.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}
-              </select>
-            </label>
-            <button className="primary" type="submit" disabled={!activity}>+ New entry</button>
-          </form>
-        )}
-        {equipment.active && switchedOn.length === 0 && <p className="muted">No logbook types are switched on for this item yet.</p>}
-      </div>
-      {error && <p className="error">{error}</p>}
-      <p className="muted">This list shows the entries made in the Logbook. Uses recorded in TrueBatch and other products, master data
-        changes, reviews and missed limits are on the History card tab above.</p>
-
-      <table>
-        <thead><tr><th>When</th><th>Type</th><th>Details</th><th>By</th><th>Signatures</th><th /></tr></thead>
-        <tbody>
-          {entries.length === 0 && <tr><td colSpan={6} className="muted">No entries in the Logbook for this item yet.</td></tr>}
-          {entries.map((e) => (
-            <tr key={e.id} className={e.awaitingVerification ? 'pending' : ''}>
-              <td>
-                {plantTime(e.activityStart)}
-                {e.activityEnd && e.activityEnd !== e.activityStart && <><br />to {plantTime(e.activityEnd)}</>}
-                {e.inProgress && <><br /><span className="chip chip-warn">In progress</span></>}
-              </td>
-              <td>{TYPE_LABEL[e.logbookType]}{e.late && <><br /><span className="chip chip-warn" title={e.lateReason ?? ''}>Late entry</span></>}</td>
-              <td>
-                {e.batch && <>{joinParts([productName(e.productId), `batch ${e.batch}`])}<br /></>}
-                <Summary e={e} products={products} />
-                <VoiceLinks e={e} onOpen={setListening} />
-                {e.change === 'corrected' && <><br /><span className="muted">Corrected (version {e.version}): {e.correctionReason}</span></>}
-              </td>
-              <td>{e.enteredBy}</td>
-              <td>
-                {e.signatures.map((s) => (
-                  <div key={s.meaning}>
-                    {MEANING_LABEL[s.meaning]}: {s.printedName}, {plantTime(s.signedAt)}
-                    {!s.valid && <span className="chip chip-bad"> invalid</span>}
-                    {s.training && <div className={s.trainingTyped ? 'reason' : 'muted'}>{s.training}</div>}
-                  </div>
-                ))}
-                {unsignedOlder(e) && <div className="muted">{UNSIGNED_OLDER}</div>}
-                {e.awaitingVerification && <span className="chip chip-warn">Awaiting verification</span>}
-              </td>
-              <td className="actions-cell">
-                {e.inProgress && e.logbookType === 'equipment_use' && <button onClick={() => setEnding(e)}>End use</button>}
-                {e.inProgress && e.logbookType === 'change_over' && mayRecord('change_over') && <button onClick={() => void endChangeOver(e)}>End change over</button>}
-                {e.inProgress && e.logbookType === 'maintenance' && mayRecord('maintenance') && (
-                  <button onClick={() => setForm({ type: 'maintenance', completing: e })}>Complete repair</button>
-                )}
-                {e.logbookType === 'maintenance' && e.data.kind === 'breakdown' && (
-                  <button onClick={() => setSnapping(e.id)}>📈 Machine readings</button>
-                )}
-                {e.logbookType === 'maintenance' && e.data.kind === 'breakdown' && can(me, 'advice.ask') && inForce.has('breakdown_advice') && (
-                  <button onClick={() => setAdvising(e.id)}>💡 Suggest from history</button>
-                )}
-                {e.logbookType === 'maintenance' && e.data.kind === 'breakdown' && can(me, 'workorder.raise') && (() => {
-                  const wo = wos.find((w) => w.entryId === e.entryId);
-                  return wo ? <button onClick={() => { setWoOpen(wo.id); setTab('workorders'); }}>Work order {wo.number}</button>
-                    : <button onClick={() => setRaisingFor(e)}>Raise work order</button>;
-                })()}
-                {e.awaitingVerification && isVerifier && !e.inProgress && <button onClick={() => setVerifying(e)}>Verify</button>}
-                {e.logbookType === 'maintenance' && e.data.kind === 'breakdown' && can(me, 'breakdown.release') &&
-                  e.signatures.some((g) => g.meaning === 'verified') && !e.signatures.some((g) => g.meaning === 'released') && (
-                    <button onClick={() => void startRelease(e)}>Release to service</button>
-                  )}
-                {e.mayCorrect && !e.inProgress && <button onClick={() => setForm({ type: e.logbookType, correcting: e })}>Correct</button>}
-                {e.version > 1 && <button onClick={async () => setHistory(await api<Entry[]>('GET', `/api/entries/${e.id}/versions`))}>History</button>}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-
-      </>}
+      {tab === 'log' && (
+        <div className="mp-cols">
+          <Timeline entries={entries} productName={productName} actions={entryActions} details={entryDetails} onHistoryCard={() => setTab('history')} />
+          <aside className="mp-side">
+            {equipment.kind !== 'area' && <MachineHealthCard equipment={equipment} onOpen={() => setTab('condition')} />}
+            {calApplies && <CalibrationCard equipment={equipment} onOpen={() => setTab('calibration')} />}
+            <DetailsCard equipment={equipment} status={status} lastBatchText={lastBatchText} lastProduct={lastUse ? productName(lastUse.productId) : ''}
+              onPrint={equipment.active ? () => setShowLabel(true) : null} />
+          </aside>
+        </div>
+      )}
 
       {form && inForce.get(form.type) && (
         <EntryForm
@@ -447,7 +435,7 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }
 

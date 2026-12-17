@@ -72,7 +72,7 @@ export function Exceptions({ data, onOpen, onChanged }: { data: Overdue; onOpen:
 
   return (
     <section className="dash-panel" aria-label="Missed limits">
-      <div className="panel-head"><h2>Missed limits (exceptions)</h2>
+      <div className="panel-head"><h2>Missed limits</h2>
         <div className="seg" role="group" aria-label="Show">
           <button aria-pressed={view === 'waiting'} className={view === 'waiting' ? 'on' : ''} disabled={busy} onClick={() => void pick('waiting')}>
             Waiting <span className={`pill ${waiting > 0 ? 'bad' : ''}`}>{waiting}</span></button>
@@ -116,5 +116,24 @@ export function Exceptions({ data, onOpen, onChanged }: { data: Overdue; onOpen:
         </SignDialog>
       )}
     </section>
+  );
+}
+
+// LEAD redesign (owner, 17 Dec 2026): the missed limits have their own page, the Exception register (same Waiting and
+// Decided lists, actions and permissions as on Home before).
+export function ExceptionRegister({ onOpen }: { onOpen: (equipmentId: number) => void }) {
+  const [data, setData] = useState<Overdue | null>(null);
+  const [error, setError] = useState('');
+  const load = () => api<Overdue>('GET', `/api/overdue?show=waiting&limit=${OVERDUE_PAGE}`).then((d) => { setData(d); setError(''); }, (e: Error) => setError(e.message));
+  useEffect(() => { void load(); }, []);
+  return (
+    <>
+      <h1>Exception register</h1>
+      <p className="page-intro">A missed limit is an activity (cleaning, maintenance, calibration or requalification) that ran past its deadline. Each one is
+        decided here: closed with a reason and e-signature, or sent to DIVE as a deviation.</p>
+      {error && <p className="error">{error}</p>}
+      {!data && !error && <p className="muted">Loading…</p>}
+      {data && <Exceptions data={data} onOpen={onOpen} onChanged={() => void load()} />}
+    </>
   );
 }

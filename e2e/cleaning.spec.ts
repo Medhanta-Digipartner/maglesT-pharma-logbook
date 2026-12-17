@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { apiAs, cleanVerified, logIn, logOut, newEquipment, openLogbook, owner, post, sign, statusBar, newEntry } from './helpers.js';
+import { apiAs, cleanVerified, logIn, logOut, newEquipment, openLogbook, owner, post, sign, statusBar, newEntry, entryCard } from './helpers.js';
 
 test('LB-07: after use the equipment is dirty and blocked until a cleaning verified by a second person', async ({ page }) => {
   const { id, code } = await newEquipment({ cleanHoldHours: 24 });
@@ -24,7 +24,7 @@ test('LB-07: after use the equipment is dirty and blocked until a cleaning verif
   await form.getByLabel('Why the use ends').fill('Batch finished');
   await form.getByRole('button', { name: 'End use' }).click();
   await expect(statusBar(page)).toContainText('Dirty');
-  await expect(page.locator('table')).toContainText('Batch finished');
+  await expect(page.locator('.mp-timeline')).toContainText('Batch finished');
 
   // A new use is refused with the reason.
   await newEntry(page, 'Operation (use)');
@@ -52,7 +52,7 @@ test('LB-07: after use the equipment is dirty and blocked until a cleaning verif
   await expect(dialog).toContainText('entered by OP1');
   await sign(dialog, 'sup1');
   await expect(statusBar(page)).toContainText('Clean');
-  await expect(page.getByRole('row').filter({ hasText: 'Equipment cleaning' }).first()).toContainText('Verified: SUP1');
+  await expect(entryCard(page, 'Equipment cleaning').first()).toContainText('Verified: SUP1');
 
   // Use is allowed again.
   await newEntry(page, 'Operation (use)');
@@ -111,6 +111,6 @@ test('LB-07: once the dirty hold ran out, the cleaning form asks why the cleanin
   await why.fill('Cleaning crew held on the line clearance of RM-104');
   await sign(form, 'op1', 'Sign and save');
   await expect(form).toHaveCount(0);
-  await expect(page.getByRole('row').filter({ hasText: 'Equipment cleaning' }).first()).toContainText('Why late');
-  await expect(page.getByRole('row').filter({ hasText: 'Equipment cleaning' }).first()).toContainText('Cleaning crew held on the line clearance of RM-104');
+  await expect(entryCard(page, 'Equipment cleaning').first()).toContainText('Why late');
+  await expect(entryCard(page, 'Equipment cleaning').first()).toContainText('Cleaning crew held on the line clearance of RM-104');
 });

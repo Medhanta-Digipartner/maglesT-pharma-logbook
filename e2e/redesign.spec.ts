@@ -39,10 +39,11 @@ test('LB-06: PM due within 15 days shows in Dues and in the sign-in banner; scan
   await banner.getByRole('button', { name: 'Show the list' }).click();
   await expect(banner).toContainText(`${item.code} · Preventive maintenance due`);
   const dues = page.locator('[aria-label="Preventive maintenance dues"]');
-  await expect(dues.locator('.due-row').filter({ hasText: item.code })).toContainText('in 3 days');
+  await expect(dues.locator('.due-card2').filter({ hasText: item.code })).toContainText('in 3 days');
   // Owner 2026-11-13 (D-41): the parts (D-68: two, the exceptions part went with Batchwright); the graph has four sections and zooms into lifecycle management.
   for (const t of ['Compliance', 'Workflow']) await expect(page.getByRole('tab', { name: new RegExp(t) })).toBeVisible();
-  await expect(page.getByRole('tab', { name: /Open exceptions/ })).toHaveCount(0);
+  // D-105 brought the third part back (exceptions and abnormalities from the batch records and the Historian).
+  await expect(page.getByRole('tab', { name: /Open exceptions/ })).toHaveCount(1);
   const graph = page.getByRole('region', { name: 'Status of the plant' });
   for (const g of ['Cleaning status', 'Lifecycle management', 'Change over', 'In use']) await expect(graph).toContainText(g);
   await graph.locator('.section-card').filter({ hasText: 'Lifecycle management' }).click();
@@ -51,10 +52,11 @@ test('LB-06: PM due within 15 days shows in Dues and in the sign-in banner; scan
   await page.getByLabel('Scan or type the item ID').fill(item.code.toLowerCase());
   await page.getByLabel('Scan or type the item ID').press('Enter');
   await expect(page.getByRole('heading', { level: 1 })).toContainText(item.code);
-  const check = page.getByRole('list', { name: 'Before use' });
-  await expect(check).toContainText('Preventive maintenance');
-  await expect(check.locator('li.warn')).toContainText('in 3 days');
-  await expect(check.locator('li.ok').first()).toContainText('Cleaning status');
+  // LEAD redesign (17 Dec 2026): the check before use is the row of health cards.
+  const health = page.getByRole('group', { name: 'Health' });
+  await expect(health.getByRole('region', { name: 'Maintenance' })).toContainText('in 3 days');
+  await expect(health.getByRole('region', { name: 'Maintenance' })).toContainText('Due soon');
+  await expect(health.getByRole('region', { name: 'Cleaning' })).toContainText('OK');
 });
 
 test('LB-01: a change over from the Activity dropdown occupies the item until it is ended; nothing else can be recorded meanwhile', async ({ page }) => {
@@ -86,5 +88,5 @@ test('LB-01: a change over from the Activity dropdown occupies the item until it
   // LB-1: ending a change over is signed "Performed".
   await sign(page.getByRole('dialog'), 'op1');
   await expect(page.locator('.statusbar')).not.toContainText('Change over in progress');
-  await expect(page.locator('tbody tr').first()).toContainText('Performed:');
+  await expect(page.locator('article.tl-card').first()).toContainText('Performed:');
 });

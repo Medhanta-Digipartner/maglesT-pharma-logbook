@@ -172,7 +172,7 @@ function EventRow({ ev, onVoice, products }: { ev: HistoryEvent; onVoice: (id: n
         <td>{plantTime(x.dueAt)}</td>
         <td>Missed limit (exception)<br /><span className="muted">{x.label}</span></td>
         <td><div>{x.title}</div>
-          <div>{d ? `${d.label} ${d.by ? `by ${d.by}` : 'automatically'}, ${plantTime(d.at)}` : 'Waiting for a decision: close it here or send it to DIVE (Home)'}</div>
+          <div>{d ? `${d.label} ${d.by ? `by ${d.by}` : 'automatically'}, ${plantTime(d.at)}` : 'Waiting for a decision: close it here or send it to DIVE (Exception register)'}</div>
           {d?.kind === 'sent' && <div>{x.deviation ? <>Deviation <strong>{x.deviation.number}</strong></> : <span className="muted">Deviation number: not filed in DIVE yet</span>}</div>}
           {d?.reason && <div><strong>Reason:</strong> {d.reason}</div>}</td>
         <td>{d?.by ?? 'LEAD (automatic)'}</td>

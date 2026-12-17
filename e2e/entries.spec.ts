@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { apiAs, logIn, logOut, newEquipment, openLogbook, post, sign, newEntry } from './helpers.js';
+import { apiAs, logIn, logOut, newEquipment, openLogbook, post, sign, newEntry, entryCard } from './helpers.js';
 
 
 test('LB-17: a correction keeps the original readable, with the reason and a signature', async ({ page }) => {
@@ -10,7 +10,7 @@ test('LB-17: a correction keeps the original readable, with the reason and a sig
   const form = page.getByRole('dialog');
   await form.getByLabel('Notes').fill('Gauge reads 2.4 bar');
   await form.getByRole('button', { name: 'Save' }).click();
-  const row = page.getByRole('row').filter({ hasText: 'General equipment log' });
+  const row = entryCard(page, 'General equipment log');
   await expect(row).toContainText('Gauge reads 2.4 bar');
 
   await row.getByRole('button', { name: 'Correct' }).click();
@@ -45,7 +45,7 @@ test('LB-04: an entry for an activity more than 30 minutes ago needs a reason an
   await form.getByLabel('Reason for late entry').fill('Transcribed from paper form 17');
   await form.getByRole('button', { name: 'Save' }).click();
   await expect(form).toHaveCount(0);
-  const row = page.getByRole('row').filter({ hasText: 'Noise from the gearbox' });
+  const row = entryCard(page, 'Noise from the gearbox');
   await expect(row.getByText('Late entry')).toHaveAttribute('title', 'Transcribed from paper form 17');
 });
 
@@ -54,7 +54,7 @@ test('S11: buttons follow the server rules: QA records and corrects nothing; onl
   const op1 = await apiAs('op1');
   await post(op1, `/api/equipment/${id}/entries`, { logbookType: 'general_log', activityStart: new Date().toISOString(), data: { notes: 'Entry by OP1' } });
   await op1.dispose();
-  const row = page.getByRole('row').filter({ hasText: 'Entry by OP1' });
+  const row = entryCard(page, 'Entry by OP1');
 
   await logIn(page, 'qa1');
   await openLogbook(page, code);

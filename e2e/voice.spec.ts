@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { approveSettings, logIn, newEquipment, openLogbook, newEntry } from './helpers.js';
+import { approveSettings, logIn, newEquipment, openLogbook, newEntry, entryCard } from './helpers.js';
 
 // The speech service is mocked by e2e/server.ts; no real API calls (D-26).
 test.beforeAll(async () => {
@@ -28,8 +28,9 @@ test('LB-20: a voice note becomes entry text only after the speaker signs the En
   await form.getByRole('button', { name: 'Sign and save' }).click();
   await expect(form).toHaveCount(0);
 
-  const row = page.getByRole('row').filter({ hasText: 'during mixing' });
+  const row = entryCard(page, 'during mixing');
   await expect(row).toContainText('The motor stopped suddenly during mixing.');
+  await row.getByText('Details and signatures').click();
   await row.getByRole('button', { name: /Voice note \(Hindi, notes\)/ }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('मोटर अचानक बंद हो गई');
@@ -58,5 +59,5 @@ test('LB-26: when the speech service fails, the user sees why and types the entr
   await form.getByLabel(/^Notes/).fill('Sieve torn, typed by hand');
   await form.getByRole('button', { name: 'Save' }).click();
   await expect(form).toHaveCount(0);
-  await expect(page.getByRole('row').filter({ hasText: 'Sieve torn, typed by hand' })).toHaveCount(1);
+  await expect(entryCard(page, 'Sieve torn, typed by hand')).toHaveCount(1);
 });

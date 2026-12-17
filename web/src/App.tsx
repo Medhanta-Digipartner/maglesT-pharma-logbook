@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, can, ApiError, DUE_LABEL, plantDay, plantTime, type Equipment, type EquipmentStatus, type Me } from './api.js';
 import { Login } from './pages/Login.js';
 import { Home } from './pages/Home.js';
+import { ExceptionRegister } from './components/Exceptions.js';
 import { MasterData } from './pages/MasterData.js';
 import { LogbookSettings } from './pages/LogbookSettings.js';
 import { EquipmentPage } from './pages/EquipmentPage.js';
@@ -12,8 +13,9 @@ import { Entries } from './pages/Entries.js';
 import { setServerTime } from './clock.js';
 import { onSessionEnd, remember, returnAfterSignIn } from './session.js';
 
-type Page = 'home' | 'masterdata' | 'settings' | 'equipment' | 'breakdowns' | 'workorders' | 'machinedata';
-const PAGES: Page[] = ['home', 'masterdata', 'settings', 'equipment', 'breakdowns', 'workorders', 'machinedata'];
+// LEAD redesign (owner, 17 Dec 2026): 'home' is shown as "Logbook analytics"; missed limits have their own page, the Exception register.
+type Page = 'home' | 'exceptions' | 'masterdata' | 'settings' | 'equipment' | 'breakdowns' | 'workorders' | 'machinedata';
+const PAGES: Page[] = ['home', 'exceptions', 'masterdata', 'settings', 'equipment', 'breakdowns', 'workorders', 'machinedata'];
 // P-12: the page a session ended on is kept in the hash (#page=…), so signing in comes back to it.
 const hashPage = () => PAGES.find((p) => p === /(?:^#|&)page=(\w+)/.exec(window.location.hash)?.[1]);
 // D-109: /entries is the toned-down phone screen (scan, record, sign); every other path is the full Logbook.
@@ -145,7 +147,7 @@ export function App() {
         {banner}
         <header className="bar">
           <span className="brand"><img src="/brand/lead-mark.svg" alt="" /><span><b>LEAD Entries</b></span></span>
-          <span className="who">{me.fullName}<button className="link" onClick={logout}>Log out</button></span>
+          <span className="who"><span className="who-name" title={me.fullName}>{me.fullName}</span><button className="link" onClick={logout}>Log out</button></span>
         </header>
         <main className="page">
           <Entries me={me} />
@@ -165,7 +167,8 @@ export function App() {
         <div id="top-menu" className={menuOpen ? 'menu-panel open' : 'menu-panel'}
           onClick={(e) => { if ((e.target as HTMLElement).closest('nav button')) setMenuOpen(false); }}>
         <nav>
-          <button className={page === 'home' ? 'tab on' : 'tab'} onClick={() => setPage('home')}>Home</button>
+          <button className={page === 'home' ? 'tab on' : 'tab'} onClick={() => setPage('home')}>Logbook analytics</button>
+          <button className={page === 'exceptions' ? 'tab on' : 'tab'} onClick={() => setPage('exceptions')}>Exception register</button>
           <button className={page === 'equipment' ? 'tab on' : 'tab'} onClick={() => { setOpenId(undefined); setListVisit((n) => n + 1); setPage('equipment'); }}>Logbooks</button>
           <button className={page === 'breakdowns' ? 'tab on' : 'tab'} onClick={() => setPage('breakdowns')}>Breakdowns</button>
           <button className={page === 'workorders' ? 'tab on' : 'tab'} onClick={() => { setWoId(undefined); setPage('workorders'); }}>Work orders</button>
@@ -184,7 +187,8 @@ export function App() {
       </header>
       <PendingBanner onOpen={(id) => { setOpenId(id); setPage('equipment'); }} />
       <main className="page">
-        {page === 'home' && <Home me={me} onOpen={(id) => { setOpenId(id); setPage('equipment'); }} />}
+        {page === 'home' && <Home me={me} onOpen={(id) => { setOpenId(id); setPage('equipment'); }} onExceptions={() => setPage('exceptions')} />}
+        {page === 'exceptions' && <ExceptionRegister onOpen={(id) => { setOpenId(id); setPage('equipment'); }} />}
         {page === 'equipment' && <EquipmentPage key={listVisit} me={me} openId={openId} />}
         {page === 'breakdowns' && <Breakdowns onOpen={(id) => { setOpenId(id); setPage('equipment'); }} />}
         {page === 'workorders' && <WorkOrders key={woId ?? 0} me={me} openId={woId} onOpenItem={(id) => { setOpenId(id); setPage('equipment'); }} />}

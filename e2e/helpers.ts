@@ -42,6 +42,8 @@ export async function openLogbook(page: Page, code: string) {
 }
 
 export const statusBar = (page: Page) => page.locator('.statusbar');
+// LEAD redesign (17 Dec 2026): a Logbook entry is a card on the "What happened" timeline (its details hold every field and signature).
+export const entryCard = (page: Page, text: string) => page.locator('article.tl-card').filter({ hasText: text });
 
 // Set-up that is not the point of a test goes through the API, as the given user.
 export async function apiAs(username: string): Promise<APIRequestContext> {
