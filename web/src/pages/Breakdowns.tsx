@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api, BREAKDOWN_STATUS_LABEL, downtimeText, FAILURE_CATEGORIES, FAILURE_CATEGORY_LABEL, plantTime, type Equipment, type Register } from '../api.js';
 import { serverNow, plantDayFromNow } from '../clock.js';
+import { Help } from '../components/Help.js';
+import { BREAKDOWN_HELP } from '../help.js';
 
 const day = (offset: number) => plantDayFromNow(offset);
 const hours = (h: number | null) => (h === null ? '—' : `${h} h`);
@@ -70,7 +72,7 @@ export function Breakdowns({ onOpen }: { onOpen: (equipmentId: number) => void }
           <div className="table-wrap">
           <table className="register">
             <thead>
-              <tr><th>Machine</th><th>Occurred</th><th>Repaired / QA released</th><th>Downtime</th><th>Failure type</th><th>What happened</th><th>Root cause</th><th>Work done</th><th>Parts used</th><th>Done by</th><th>WO</th><th>Status</th></tr>
+              <tr>{['Machine', 'Occurred', 'Repaired / QA released', 'Downtime', 'Failure type', 'What happened', 'Root cause', 'Work done', 'Parts used', 'Done by', 'WO', 'Status'].map((c) => <Help key={c} text={BREAKDOWN_HELP.head[c]}><th>{c}</th></Help>)}</tr>
             </thead>
             <tbody>
               {data.items.length === 0 && <tr><td colSpan={12} className="muted">No breakdowns in this period.</td></tr>}
@@ -89,7 +91,7 @@ export function Breakdowns({ onOpen }: { onOpen: (equipmentId: number) => void }
                     <td>{b.partsText || '—'}</td>
                     <td>{b.doneBy || '—'}</td>
                     <td>{b.workOrder ? <>{b.workOrder.number}<br /><span className="muted">{b.workOrder.status === 'closed' ? 'Closed' : b.workOrder.status === 'done' ? 'Done' : b.workOrder.status === 'in_progress' ? 'In progress' : 'Open'}</span></> : b.workOrderRef}</td>
-                    <td><span className={`chip ${cls}`}>{label}</span></td>
+                    <td><Help text={BREAKDOWN_HELP.status[b.status]}><span className={`chip ${cls}`}>{label}</span></Help></td>
                   </tr>
                 );
               })}
@@ -100,7 +102,7 @@ export function Breakdowns({ onOpen }: { onOpen: (equipmentId: number) => void }
           <h2>Per machine</h2>
           <p className="muted">Downtime runs from the breakdown to the QA release; for a past breakdown recorded after its repair, to the repair end. MTTR: downtime in the period per breakdown. MTBF: operating time in the period (from installation, if later; minus downtime) per breakdown. A breakdown whose repair is not finished counts in failures, downtime and MTTR once its repair ends; until then its time is not operating time.</p>
           <table>
-            <thead><tr><th>Machine</th><th>Failures</th><th>Downtime</th><th>MTTR</th><th>MTBF</th></tr></thead>
+            <thead><tr>{['Machine', 'Failures', 'Downtime', 'MTTR', 'MTBF'].map((c) => <Help key={c} text={BREAKDOWN_HELP.head[c]}><th>{c}</th></Help>)}</tr></thead>
             <tbody>
               {data.stats.machines.map((m) => (
                 <tr key={m.equipmentId}><td>{m.code} · {m.name}</td><td>{m.failures}</td><td>{m.downtimeHours} h</td><td>{hours(m.mttrHours)}</td><td>{hours(m.mtbfHours)}</td></tr>
@@ -109,7 +111,7 @@ export function Breakdowns({ onOpen }: { onOpen: (equipmentId: number) => void }
           </table>
           <h2>Per failure category</h2>
           <table>
-            <thead><tr><th>Category</th><th>Failures</th></tr></thead>
+            <thead><tr>{['Category', 'Failures'].map((c) => <Help key={c} text={BREAKDOWN_HELP.head[c]}><th>{c}</th></Help>)}</tr></thead>
             <tbody>{data.stats.categories.map((c) => <tr key={c.category}><td>{FAILURE_CATEGORY_LABEL[c.category] ?? c.category}</td><td>{c.failures}</td></tr>)}</tbody>
           </table>
         </>

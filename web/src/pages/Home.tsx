@@ -6,6 +6,8 @@ import { serverNow } from '../clock.js';
 import { SectionHead } from './MachineView.js';
 import { DuesExplainer, OnTimeFormula } from '../components/Diagrams.js';
 import { CountUp } from '../motion.js';
+import { Help } from '../components/Help.js';
+import { DUES_HELP, KPI_HELP, ONTIME_HELP, PLANT_HELP } from '../help.js';
 
 // The in-page section links scroll without touching the URL hash (the app keeps its page in the hash).
 const jump = (id: string) => (e: { preventDefault: () => void }) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
@@ -175,7 +177,7 @@ function StatusGraph({ items, repairs, onOpen }: { items: Item[]; repairs: Repai
     );
   } else if (zoom === 'cleaning') {
     const rows: { key: CleanKey; label: string; n: number; color: string }[] = [
-      { key: 'ready', label: 'Clean / ready', n: 0, color: C.ready }, { key: 'dirty', label: 'Dirty', n: 0, color: C.dirty },
+      { key: 'ready', label: 'Clean / ready', n: 0, color: C.ready }, { key: 'dirty', label: 'Needs cleaning', n: 0, color: C.dirty },
       { key: 'due', label: 'Cleaning due', n: 0, color: C.due }, { key: 'overdue', label: 'Cleaning overdue', n: 0, color: C.over },
     ];
     for (const i of inZoom) rows.find((r) => r.key === cleanOf(i.st))!.n++;
@@ -196,16 +198,16 @@ function StatusGraph({ items, repairs, onOpen }: { items: Item[]; repairs: Repai
   return (
     <section className="dash-panel" aria-label="Status of the plant" id="plant-status">
       <div className="panel-head">
-        <SectionHead icon="use" title="Status of the plant" sub="Every item now: select a part of the ring to see which" />
-        <div className="chips" role="tablist">{SCOPES.filter((s) => s.key !== 'system' || scope === 'system' || items.some((i) => i.eq.group === 'system')).map((s) => <button key={s.key} role="tab" aria-selected={scope === s.key} className={scope === s.key ? 'scope-chip on' : 'scope-chip'} onClick={() => { setScope(s.key); setSub(null); }}>{s.label}</button>)}</div>
+        <SectionHead icon="use" title="Status of the plant" sub="Every item now: select a part of the ring to see which" help={PLANT_HELP.section} />
+        <div className="chips" role="tablist">{SCOPES.filter((s) => s.key !== 'system' || scope === 'system' || items.some((i) => i.eq.group === 'system')).map((s) => <Help key={s.key} text={PLANT_HELP.scopes[s.key as keyof typeof PLANT_HELP.scopes]}><button role="tab" aria-selected={scope === s.key} className={scope === s.key ? 'scope-chip on' : 'scope-chip'} onClick={() => { setScope(s.key); setSub(null); }}>{s.label}</button></Help>)}</div>
       </div>
       <div className="graph">
-        <Donut parts={parts} center={`${shown.length ? Math.round((ready / shown.length) * 100) : 0}%`} sub="ready" onPick={pick} picked={zoom} />
+        <Help text={PLANT_HELP.ring}><div className="donut-help"><Donut parts={parts} center={`${shown.length ? Math.round((ready / shown.length) * 100) : 0}%`} sub="ready" onPick={pick} picked={zoom} /></div></Help>
         <div className="section-cards">
           {SECTIONS.map((s) => (
-            <button key={s.key} className={zoom === s.key ? 'section-card on' : 'section-card'} onClick={() => pick(s.key)} style={{ borderLeftColor: s.color }}>
+            <Help key={s.key} text={PLANT_HELP.tiles[s.key]}><button className={zoom === s.key ? 'section-card on' : 'section-card'} onClick={() => pick(s.key)} style={{ borderLeftColor: s.color }}>
               <b>{count(s.key)}</b><span>{s.label}</span><small>{s.note}</small>
-            </button>
+            </button></Help>
           ))}
         </div>
       </div>
@@ -254,15 +256,15 @@ function DueColumns({ items, onOpen }: { items: Item[]; onOpen: (id: number) => 
   const empty = shownCols.filter((c) => !c.rows.length);
   return (
     <section className="dash-panel" aria-label="Dues" id="dues">
-      <div className="panel-head"><SectionHead icon="cal" title="Dues" sub="What to do next, by activity" />
+      <div className="panel-head"><SectionHead icon="cal" title="Dues" sub="What to do next, by activity" help={DUES_HELP.section} />
         <div className="chips" role="tablist" aria-label="Dues of">
           {chips.map((k) => (
-            <button key={k} role="tab" aria-selected={kind === k} className={kind === k ? 'scope-chip on' : 'scope-chip'} onClick={() => setKind(k)}>
-              {k === 'all' ? 'All' : KINDS.find((x) => x.key === k)!.label} <b className="chip-n">{n(k)}</b></button>))}
+            <Help key={k} text={DUES_HELP.chip[k]}><button role="tab" aria-selected={kind === k} className={kind === k ? 'scope-chip on' : 'scope-chip'} onClick={() => setKind(k)}>
+              {k === 'all' ? 'All' : KINDS.find((x) => x.key === k)!.label} <b className="chip-n">{n(k)}</b></button></Help>))}
         </div></div>
       <p className="dues-explain">Activities coming due soon or already late. An item appears here once {DUE_SHARE}% of its allowed time has passed.
-        <span className="dues-legend"><span><i className="l-late" />late</span><span><i className="l-soon" />due soon</span></span></p>
-      <DuesExplainer share={DUE_SHARE} />
+        <span className="dues-legend"><Help text={DUES_HELP.late}><span><i className="l-late" />late</span></Help><Help text={DUES_HELP.soon(DUE_SHARE)}><span><i className="l-soon" />due soon</span></Help></span></p>
+      <Help text={DUES_HELP.bar(DUE_SHARE)}><div className="dues-bar-help"><DuesExplainer share={DUE_SHARE} /></div></Help>
       {withDues.length > 0 && (
         <div className="dues-grid">
           {withDues.map((c) => {
@@ -270,8 +272,8 @@ function DueColumns({ items, onOpen }: { items: Item[]; onOpen: (id: number) => 
             const groups = KINDS.filter((k) => kind === 'all' || k.key === kind).map((k) => ({ ...k, rows: c.rows.filter((r) => groupOfEq(r.i.eq) === k.key) })).filter((g) => g.rows.length);
             return (
               <div key={c.key} className={`dues-col act-${c.act}`} aria-label={`${c.title} dues`}>
-                <div className="dues-col-head"><h3>{c.title}</h3><span className="count">{c.rows.length}</span>
-                  <span className="pill bad" hidden={!over}>{over} late</span><span className="pill warn" hidden={c.rows.length - over === 0}>{c.rows.length - over} due soon</span></div>
+                <div className="dues-col-head"><Help text={DUES_HELP[c.key as 'cleaning' | 'pm' | 'cal' | 'rq']}><h3>{c.title}</h3></Help><span className="count">{c.rows.length}</span>
+                  <Help text={DUES_HELP.late}><span className="pill bad" hidden={!over}>{over} late</span></Help><Help text={DUES_HELP.soon(DUE_SHARE)}><span className="pill warn" hidden={c.rows.length - over === 0}>{c.rows.length - over} due soon</span></Help></div>
                 {groups.map((g) => (
                   <div key={g.key} className="dues-group">
                     {groups.length > 1 && <h4>{g.label} <span>{g.rows.length}</span></h4>}
@@ -317,16 +319,16 @@ function OnTime({ c }: { c: Compliance | null }) {
   const color = (p: number | null) => (p === null ? C.grey : p >= 95 ? C.ready : p >= 85 ? C.due : C.over);
   return (
     <section className="dash-panel" aria-label="On-time completion" id="on-time">
-      <div className="panel-head"><SectionHead icon="cln" title="On-time logbook completion" sub={`Scheduled activities done before their deadline and verified, last ${nDays(c.days)}`} /></div>
+      <div className="panel-head"><SectionHead icon="cln" title="On-time logbook completion" sub={`Scheduled activities done before their deadline and verified, last ${nDays(c.days)}`} help={ONTIME_HELP.section} /></div>
       <div className="ontime">
-        <div className="ontime-big"><Gauge value={c.percent} color={color(c.percent)} /><small>{c.onTime} of {c.total} on time</small></div>
+        <Help text={ONTIME_HELP.gauge}><div className="ontime-big"><Gauge value={c.percent} color={color(c.percent)} /><small>{c.onTime} of {c.total} on time</small></div></Help>
         <div className="ontime-rows">
           {rows.map(([k, label]) => { const r = c.byKind[k]; return (
-            <div key={k} className="ontime-row">
+            <Help key={k} text={ONTIME_HELP.kind[k]}><div className="ontime-row">
               <span>{label}</span>
               <span className="bar-track"><i style={{ width: `${r.percent ?? 0}%`, background: color(r.percent) }} /></span>
               <b>{r.percent === null ? '—' : `${r.percent}%`}</b><small>{r.onTime}/{r.total}{r.missed ? ` · ${r.missed} missed` : ''}</small>
-            </div>); })}
+            </div></Help>); })}
         </div>
       </div>
       <OnTimeFormula onTime={c.onTime} total={c.total} percent={c.percent} />
@@ -566,9 +568,9 @@ export function Home({ me, onOpen, onExceptions }: { me: Me; onOpen: (equipmentI
       </div>
       <div className="part-tabs" role="tablist">
         {tabs.map((t) => (
-          <button key={t.key} role="tab" aria-selected={tab === t.key} className={`part-tab ${t.tone} ${tab === t.key ? 'on' : ''}`} onClick={() => setTab(t.key)}>
+          <Help key={t.key} text={KPI_HELP[t.key]}><button role="tab" aria-selected={tab === t.key} className={`part-tab ${t.tone} ${tab === t.key ? 'on' : ''}`} onClick={() => setTab(t.key)}>
             <span className="pt-title">{t.title}</span>{t.loading ? <b className="skel skel-num" aria-label="Loading" /> : <b><CountUp text={t.value} /></b>}<span className="pt-sub">{t.sub}</span>
-          </button>
+          </button></Help>
         ))}
       </div>
 

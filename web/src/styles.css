@@ -1173,3 +1173,27 @@ section.mp-card + .dash-panel { margin-top: 24px; }
 .tile-fig { width: 64px; height: 54px; border-radius: 12px; background: linear-gradient(145deg, var(--act-req-t), var(--act-pm-t)); padding: 4px; display: block; }
 .tile-fig .fig { width: 100%; height: 100%; }
 .tile-text { display: grid; gap: 4px; min-width: 0; justify-items: start; }
+
+/* ===== Hover help (owner 17 Dec 2026, components/Help.tsx): a white card with a soft shadow and a small arrow, max 280 px,
+   a short fade in (none under reduced motion). The element it explains gets a focus ring for the keyboard. ===== */
+.help-tip { position: fixed; z-index: 1000; max-width: 280px; width: max-content; padding: 9px 12px; border-radius: 10px;
+  background: var(--surface); color: var(--text); border: 1px solid var(--border); box-shadow: 0 2px 6px var(--shadow-tint), 0 10px 28px rgba(76, 29, 149, 0.16);
+  font-size: 0.84rem; font-weight: 500; line-height: 1.45; letter-spacing: 0; text-align: left; white-space: normal; text-transform: none; pointer-events: auto; }
+.help-tip.on { animation: help-in 140ms ease-out; }
+.help-arrow { position: absolute; top: 100%; width: 12px; height: 12px; margin-left: -6px; margin-top: -6px; transform: rotate(45deg);
+  background: var(--surface); border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.help-tip.below .help-arrow { top: 0; border: 0; border-left: 1px solid var(--border); border-top: 1px solid var(--border); }
+@keyframes help-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+.help-tip.below.on { animation-name: help-in-below; }
+@keyframes help-in-below { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .help-tip.on, .help-tip.below.on { animation: none; } }
+[data-help]:not(button):focus-visible { outline: 2px solid var(--brand-3); outline-offset: 2px; }
+g[data-help] { outline: none; cursor: help; }
+g[data-help]:focus-visible .dg-node-disc { stroke: var(--brand-3); stroke-width: 4; }
+span[data-help], b[data-help], h3[data-help], dt[data-help], th[data-help], div[data-help]:not([role]), small[data-help], figure[data-help] { cursor: help; }
+.infotip { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; min-height: 0; padding: 0; margin: 0 0 0 6px;
+  border-radius: 50%; border: 1.5px solid var(--accent-line); background: var(--surface); color: var(--brand-1); font: italic 700 0.72rem/1 Georgia, 'Times New Roman', serif;
+  cursor: help; vertical-align: middle; box-shadow: none; flex: none; }
+.infotip:hover, .infotip:focus-visible { background: var(--accent-soft); border-color: var(--brand-3); }
+.sec-title { display: flex; align-items: center; gap: 2px; }
+button.is-off, button[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }

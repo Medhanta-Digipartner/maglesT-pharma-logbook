@@ -8,6 +8,8 @@ import { dayText } from '../../../server/dates.js';
 import { serverNowMs } from '../clock.js';
 import { reservationLine } from '../components/Reservations.js';
 import { remainingLine, STATUS_TEXT, WearChart, type Rec, type Watch } from './Maintenance.js';
+import { Help, InfoTip } from '../components/Help.js';
+import { MACHINE_HELP, TIMELINE_HELP } from '../help.js';
 
 // LEAD redesign (owner, 17 Dec 2026, approved mock-up "machine page"): one item's page as a hero card with its status,
 // a row of health cards (cleaning, maintenance, requalification, breakdowns, calibration), a "What happened" timeline in
@@ -43,12 +45,12 @@ export function actOf(e: Pick<Entry, 'logbookType' | 'data'>): Act {
 const HEAD_ICON: Record<string, string> = { use: '▶', cln: '✦', pm: '✚', req: '◆', brk: '!', cal: '◎', other: '•', health: '♥', info: 'i', list: '≡', cycle: '↻' };
 const HEAD_ACT: Record<string, Act> = { use: 'use', cln: 'cln', pm: 'pm', req: 'req', brk: 'brk', cal: 'cal', health: 'pm', info: 'other', list: 'use', cycle: 'cln', other: 'other' };
 /** A section header: an icon in the activity colour, a title and one plain line. */
-export function SectionHead({ icon, title, sub, right }: { icon: keyof typeof HEAD_ICON | string; title: string; sub?: string; right?: ReactNode }) {
+export function SectionHead({ icon, title, sub, right, help }: { icon: keyof typeof HEAD_ICON | string; title: string; sub?: string; right?: ReactNode; help?: string }) {
   return (
     <div className="mp-card-head">
       <div className="sec-head">
         <span className={`sec-icon act-${HEAD_ACT[icon] ?? 'other'}`} aria-hidden="true">{HEAD_ICON[icon] ?? '•'}</span>
-        <div><h2>{title}</h2>{sub && <p className="mp-sub">{sub}</p>}</div>
+        <div>{help ? <div className="sec-title"><Help text={help} noTab><h2>{title}</h2></Help><InfoTip text={help} /></div> : <h2>{title}</h2>}{sub && <p className="mp-sub">{sub}</p>}</div>
       </div>
       {right}
     </div>
@@ -63,7 +65,7 @@ export function heroState(s: EquipmentStatus): { text: string; tone: Tone; until
   const tone: Tone = cls === 'chip-ok' ? 'ok' : cls === 'chip-bad' ? 'bad' : cls === 'chip-info' ? 'info' : cls === 'chip-off' ? 'off' : 'warn';
   const ready = s.blockers.length === 0;
   const hint = (s.state === 'clean' || s.state === 'available') ? (ready ? ' · ready to use' : ' · not ready')
-    : s.state === 'dirty' ? ' · clean before use'
+    : s.state === 'dirty' ? ' · before the next use'
     : s.state === 'out_of_service' ? ' · breakdown' : '';
   let until: string | null = null;
   if (s.inUse) until = `${useOf(s.inUse.source) === 'analysis' ? 'Analysis' : 'Batch'} ${s.inUse.batch ?? ''}${s.inUse.stage ? ` · ${s.inUse.stage}` : ''}${s.inUse.source !== 'Logbook' ? ` · in ${s.inUse.source}` : ''} since ${plantTime(s.inUse.since)}`;
@@ -112,7 +114,7 @@ export function healthCards(eq: Equipment, s: EquipmentStatus, entries: Entry[],
   if (s.state === 'retired') out.push({ key: 'cleaning', label: 'Cleaning', pill: 'Retired', tone: 'off', value: '—', sub: 'Not active: nothing is due', progress: null });
   else if (noCleaning) out.push({ key: 'cleaning', label: 'Cleaning', pill: 'Not needed', tone: 'off', value: '—', sub: 'No cleaning schedule for this item', progress: null });
   else if (cleanBad) out.push({ key: 'cleaning', label: 'Cleaning', pill: 'Not OK', tone: 'bad', value: STATE_LABEL[s.state]?.[0] ?? 'Not clean', sub: cleanBad, progress: 1 });
-  else if (s.state === 'dirty') out.push({ key: 'cleaning', label: 'Cleaning', pill: dl?.soon ? 'Due soon' : 'Dirty', tone: 'warn', value: 'Dirty',
+  else if (s.state === 'dirty') out.push({ key: 'cleaning', label: 'Cleaning', pill: dl?.soon ? 'Due soon' : 'Needs cleaning', tone: 'warn', value: 'Needs cleaning',
     sub: dl ? `Clean within ${timeLeft(dl.at, now)} (by ${plantTime(dl.at)})` : 'Clean before the next use', progress: dlProgress });
   else if (s.state === 'in_use' || s.inUse) out.push({ key: 'cleaning', label: 'Cleaning', pill: 'In use', tone: 'info', value: 'In use', sub: cleanedLine || 'Clean it after this use', progress: dlProgress });
   else out.push({ key: 'cleaning', label: 'Cleaning', pill: dl?.soon ? 'Due soon' : 'OK', tone: dl?.soon ? 'warn' : 'ok', value: 'Clean',
@@ -142,16 +144,17 @@ export function healthCards(eq: Equipment, s: EquipmentStatus, entries: Entry[],
   return out;
 }
 
+const pillHelp = (pill: string) => MACHINE_HELP.pill[pill] ?? (/not released$/.test(pill) ? MACHINE_HELP.pillNotReleased : '');
 export function HealthRow({ cards }: { cards: Health[] }) {
   return (
     <div className="mp-health" role="group" aria-label="Health">
       {cards.map((c) => (
-        <section key={c.key} className={`mp-hcard tone-${c.tone} act-${CARD_ACT[c.key] ?? 'other'}`} aria-label={c.label}>
-          <div className="mp-hhead"><span>{c.label}</span><span className={`mp-pill tone-${c.tone}`}>{c.pill}</span></div>
+        <Help key={c.key} text={MACHINE_HELP.card[c.key]}><section className={`mp-hcard tone-${c.tone} act-${CARD_ACT[c.key] ?? 'other'}`} aria-label={c.label}>
+          <div className="mp-hhead"><span>{c.label}</span><Help text={pillHelp(c.pill)}><span className={`mp-pill tone-${c.tone}`}>{c.pill}</span></Help></div>
           <b className="mp-hval">{c.value}</b>
           <span className="mp-hsub">{c.sub}</span>
           <span className="mp-track" aria-hidden="true"><i style={{ width: `${Math.round((c.progress ?? 0) * 100)}%` }} /></span>
-        </section>
+        </section></Help>
       ))}
     </div>
   );
@@ -222,19 +225,19 @@ export function entryLine(e: Entry, productName: (id: number | null) => string):
   return joinParts(parts);
 }
 
-export interface Step { text: string; state: 'done' | 'now' | 'run' }
+export interface Step { text: string; state: 'done' | 'now' | 'run'; help?: string }
 /** The entry's way through recording, verifying and (a breakdown) release, in words. */
 export function entrySteps(e: Entry): Step[] {
   const performed = signer(e, 'performed');
-  const steps: Step[] = [{ text: performed ? `Recorded and signed by ${performed.printedName}` : 'Recorded', state: 'done' }];
-  if (e.inProgress) { steps.push({ text: 'In progress', state: 'run' }); return steps; }
+  const steps: Step[] = [{ text: performed ? `Recorded and signed by ${performed.printedName}` : 'Recorded', state: 'done', help: TIMELINE_HELP.recorded }];
+  if (e.inProgress) { steps.push({ text: 'In progress', state: 'run', help: TIMELINE_HELP.inProgress }); return steps; }
   const verified = signer(e, 'verified');
-  if (verified) steps.push({ text: `Verified by ${verified.printedName}, ${plantTime(verified.signedAt)}`, state: 'done' });
-  else if (e.awaitingVerification) steps.push({ text: 'Waiting for a senior to verify', state: 'now' });
+  if (verified) steps.push({ text: `Verified by ${verified.printedName}, ${plantTime(verified.signedAt)}`, state: 'done', help: TIMELINE_HELP.verified });
+  else if (e.awaitingVerification) steps.push({ text: 'Waiting for a senior to verify', state: 'now', help: TIMELINE_HELP.waiting });
   if (isBreakdown(e)) {
     const released = signer(e, 'released');
-    if (released) steps.push({ text: `Released to service by ${released.printedName}, ${plantTime(released.signedAt)}`, state: 'done' });
-    else if (verified) steps.push({ text: 'Waiting for release to service', state: 'now' });
+    if (released) steps.push({ text: `Released to service by ${released.printedName}, ${plantTime(released.signedAt)}`, state: 'done', help: TIMELINE_HELP.released });
+    else if (verified) steps.push({ text: 'Waiting for release to service', state: 'now', help: TIMELINE_HELP.waitingRelease });
   }
   return steps;
 }
@@ -245,7 +248,7 @@ export function Steps({ steps }: { steps: Step[] }) {
       {steps.map((s, i) => (
         <span key={i} className="mp-step-wrap">
           {i > 0 && <i className={`mp-step-line ${s.state === 'done' ? 'done' : ''}`} aria-hidden="true" />}
-          <span className={`mp-step ${s.state}`}><b aria-hidden="true">{s.state === 'done' ? '✓' : ''}</b>{s.text}</span>
+          <Help text={s.help}><span className={`mp-step ${s.state}`}><b aria-hidden="true">{s.state === 'done' ? '✓' : ''}</b>{s.text}</span></Help>
         </span>
       ))}
     </div>
@@ -287,12 +290,12 @@ export function Timeline({ entries, productName, actions, details }: {
   }
   return (
     <section className="mp-card mp-timeline" aria-label="What happened">
-      <SectionHead icon="list" title="What happened" sub="Every entry, who did it and who checked it" right={
+      <SectionHead icon="list" title="What happened" sub="Every entry, who did it and who checked it" help={MACHINE_HELP.tabs.log} right={
         <div className="mp-chips" role="group" aria-label="Show">
           {chips.map((g) => (
-            <button key={g} type="button" aria-pressed={group === g} className={`mp-chip chip-${g}${group === g ? ' on' : ''}`} onClick={() => setGroup(g)}>
+            <Help key={g} text={TIMELINE_HELP.filter}><button type="button" aria-pressed={group === g} className={`mp-chip chip-${g}${group === g ? ' on' : ''}`} onClick={() => setGroup(g)}>
               {g === 'all' ? 'All' : GROUP_LABEL[g]} <span className="mp-chip-n">{g === 'all' ? entries.length : counts.get(g) ?? 0}</span>
-            </button>
+            </button></Help>
           ))}
         </div>} />
       <p className="mp-note">Entries made in the Logbook. Uses recorded in TrueBatch and other products, master data changes, reviews and missed limits are on
@@ -315,10 +318,10 @@ export function Timeline({ entries, productName, actions, details }: {
                     <header className="tl-head">
                       <b className="tl-title">{entryTitle(e)}</b>
                       <span className="tl-tags">
-                        {e.inProgress && <span className="mp-pill tone-info">In progress</span>}
-                        {e.late && <span className="mp-pill tone-warn" title={e.lateReason ?? ''}>Late entry</span>}
-                        {e.change === 'corrected' && <span className="mp-pill tone-off">Corrected · version {e.version}</span>}
-                        {invalid && <span className="mp-pill tone-bad">Signature invalid</span>}
+                        {e.inProgress && <Help text={TIMELINE_HELP.inProgress}><span className="mp-pill tone-info">In progress</span></Help>}
+                        {e.late && <Help text={`${TIMELINE_HELP.late}${e.lateReason ? ` Reason: ${e.lateReason}` : ''}`}><span className="mp-pill tone-warn">Late entry</span></Help>}
+                        {e.change === 'corrected' && <Help text={TIMELINE_HELP.corrected}><span className="mp-pill tone-off">Corrected · version {e.version}</span></Help>}
+                        {invalid && <Help text={TIMELINE_HELP.invalid}><span className="mp-pill tone-bad">Signature invalid</span></Help>}
                         <span className="tl-type">{TYPE_LABEL[e.logbookType] ?? e.logbookType}</span>
                       </span>
                     </header>
@@ -326,7 +329,7 @@ export function Timeline({ entries, productName, actions, details }: {
                     {unsignedOlder(e) ? <p className="tl-line muted">{UNSIGNED_OLDER}</p> : <Steps steps={entrySteps(e)} />}
                     {acts && <div className="tl-actions">{acts}</div>}
                     <details className="tl-more">
-                      <summary>Details and signatures</summary>
+                      <Help text={TIMELINE_HELP.details}><summary>Details and signatures</summary></Help>
                       {details(e)}
                     </details>
                   </article>
@@ -378,7 +381,7 @@ export function MachineHealthCard({ equipment, onOpen }: { equipment: Equipment;
   const pill = tone === 'bad' ? 'Act soon' : tone === 'warn' ? 'Watch' : tone === 'ok' ? 'Good' : 'No data';
   return (
     <section className="mp-card" aria-label="Machine health">
-      <SectionHead icon="health" title="Machine health" sub="Predictive maintenance in short" right={<span className={`mp-pill tone-${tone}`}>{pill}</span>} />
+      <SectionHead icon="health" title="Machine health" sub="Predictive maintenance in short" help={MACHINE_HELP.machineHealth} right={<Help text={MACHINE_HELP.machineHealthPill}><span className={`mp-pill tone-${tone}`}>{pill}</span></Help>} />
       {r.historianOff && <p className="error">{r.historianOff}</p>}
       {watch && (
         <div className="mp-watch">
@@ -417,7 +420,7 @@ export function CalibrationCard({ equipment, onOpen }: { equipment: Equipment; o
   const pending = r.proposals.filter((p) => p.status === 'open').length;
   return (
     <section className="mp-card" aria-label="Calibration health">
-      <SectionHead icon="cal" title="Calibration health" sub="Predictive calibration in short" right={<span className={`mp-pill tone-${tone}`}>{tone === 'bad' ? 'Alert' : tone === 'warn' ? 'Check' : tone === 'ok' ? 'Good' : 'No data'}</span>} />
+      <SectionHead icon="cal" title="Calibration health" sub="Predictive calibration in short" help={MACHINE_HELP.calHealth} right={<Help text={MACHINE_HELP.calHealthPill}><span className={`mp-pill tone-${tone}`}>{tone === 'bad' ? 'Alert' : tone === 'warn' ? 'Check' : tone === 'ok' ? 'Good' : 'No data'}</span></Help>} />
       <p className="mp-small">{d.pctOfTolerance !== null ? `About ${Math.round(d.pctOfTolerance)}% of the tolerance used today.` : r.calibrations.length ? 'Not enough as-found errors yet for a drift estimate.' : 'No calibration recorded yet.'}
         {d.ootDate ? ` Out of tolerance expected around ${plantDay(d.ootDate)}${early ? ', before the next calibration is due' : ''}.` : ''}</p>
       {pending > 0 && <p className="mp-small">{pending} interval {pending === 1 ? 'proposal waits' : 'proposals wait'} for QA.</p>}
@@ -444,7 +447,7 @@ export function DetailsCard({ equipment: e, status, lastBatchText, lastProduct, 
   if (onPrint) rows.push(['QR label', <button key="qr" type="button" className="mp-link inline" onClick={onPrint}>Print label</button>]);
   return (
     <section className="mp-card" aria-label="Details">
-      <SectionHead icon="info" title="Details" sub="Cleaning limits, last batch, room and label" />
+      <SectionHead icon="info" title="Details" sub="Cleaning limits, last batch, room and label" help={MACHINE_HELP.details} />
       <dl className="mp-kv">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
     </section>
   );
@@ -461,7 +464,7 @@ export function SchedulesCard({ equipment: e }: { equipment: Equipment }) {
   ];
   return (
     <section className="mp-card" aria-label="Schedules">
-      <SectionHead icon="cycle" title="Schedules" sub="From master data: how often each activity falls due" />
+      <SectionHead icon="cycle" title="Schedules" sub="From master data: how often each activity falls due" help={MACHINE_HELP.schedules} />
       <dl className="mp-kv">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
     </section>
   );
@@ -472,7 +475,7 @@ export function LatestCard({ entries, onAll }: { entries: Entry[]; onAll: () => 
   const last = [...entries].sort((a, b) => b.activityStart.localeCompare(a.activityStart)).slice(0, 4);
   return (
     <section className="mp-card" aria-label="Latest">
-      <SectionHead icon="list" title="Latest" sub="The last entries in the Logbook" />
+      <SectionHead icon="list" title="Latest" sub="The last entries in the Logbook" help={MACHINE_HELP.latest} />
       {last.length === 0 ? <p className="mp-empty">No entries in the Logbook for this item yet.</p> : (
         <ul className="latest">
           {last.map((e) => (

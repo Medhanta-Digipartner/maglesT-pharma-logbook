@@ -8,6 +8,8 @@ import { StatusChip } from '../components/StatusChip.js';
 import { QrScanner } from '../components/QrScanner.js';
 import { ReasonDialog } from '../components/ReasonDialog.js';
 import { serverNow } from '../clock.js';
+import { Help } from '../components/Help.js';
+import { ENTRIES_HELP } from '../help.js';
 
 // D-109 (owner 16 Dec 2026): "Entries", the toned-down phone screen for the shop floor: find the item (scan its QR label
 // or pick it), see its status, make an entry or verify one. Nothing else (no reviews, settings, reports). Every part is
@@ -88,7 +90,7 @@ export function Entries({ me }: { me: Me }) {
   return (
     <>
       <h1>Make an entry</h1>
-      <button className="primary big scan-btn" onClick={() => setScanning(true)}>Scan QR label</button>
+      <Help text={ENTRIES_HELP.scan}><button className="primary big scan-btn" onClick={() => setScanning(true)}>Scan QR label</button></Help>
       {scanning && <QrScanner onResult={scanned} onClose={() => { setScanning(false); setTimeout(() => searchBox.current?.focus(), 0); }} />}
       <p className="muted no-label">No label, or the camera does not work? Search by ID or name, or pick the item from the list below.</p>
       <form onSubmit={(e) => { e.preventDefault(); const id = itemFromScan(search, items); if (id !== null) { setSearch(''); open(id); } }}>
@@ -112,7 +114,7 @@ export function Entries({ me }: { me: Me }) {
         {items.length > 0 && shown.length === 0 && <p className="empty-note">No item matches “{search}”.</p>}
         {shown.slice(0, 40).map((i) => (
           <button key={i.id} className={`pick state-${statuses.get(i.id)?.state ?? 'loading'}`} onClick={() => open(i.id)}>
-            <strong>{i.code} <StatusChip status={statuses.get(i.id)} /></strong>
+            <strong>{i.code} <StatusChip status={statuses.get(i.id)} hours={{ dirty: i.dirtyHoldHours, clean: i.cleanHoldHours }} /></strong>
             <span>{i.name}</span>
             {i.location && <span className="muted">{i.location}</span>}
           </button>
@@ -174,7 +176,7 @@ function EntryItem({ me, equipment, waiting, onBack, onDone }: { me: Me; equipme
       <p className="muted">{itemLine(equipment)}</p>
       {status && (
         <div className={`statusbar ${status.blockers.length ? 'blocked' : 'fit'}`}>
-          <StatusChip status={status} />
+          <StatusChip status={status} hours={{ dirty: equipment.dirtyHoldHours, clean: equipment.cleanHoldHours }} />
           {status.inUse && <span>{useOf(status.inUse.source) === 'analysis' ? 'Analysis' : 'Batch'} {status.inUse.batch}{status.inUse.source !== 'Logbook' && ` · in ${status.inUse.source}`} since {plantTime(status.inUse.since)}</span>}
           {[...status.blockers, ...status.warnings].map((b) => <span key={b} className="reason">{b}</span>)}
         </div>

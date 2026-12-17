@@ -13,6 +13,8 @@ import { Entries } from './pages/Entries.js';
 import { setServerTime } from './clock.js';
 import { onSessionEnd, remember, returnAfterSignIn } from './session.js';
 import { Toaster } from './motion.js';
+import { Help } from './components/Help.js';
+import { NAV_HELP } from './help.js';
 
 // LEAD redesign (owner, 17 Dec 2026): 'home' is shown as "Logbook analytics"; missed limits have their own page, the Exception register.
 type Page = 'home' | 'exceptions' | 'masterdata' | 'settings' | 'equipment' | 'breakdowns' | 'workorders' | 'machinedata';
@@ -168,15 +170,15 @@ export function App() {
         <div id="top-menu" className={menuOpen ? 'menu-panel open' : 'menu-panel'}
           onClick={(e) => { if ((e.target as HTMLElement).closest('nav button')) setMenuOpen(false); }}>
         <nav>
-          <button className={page === 'home' ? 'tab on' : 'tab'} onClick={() => setPage('home')}>Logbook analytics</button>
-          <button className={page === 'exceptions' ? 'tab on' : 'tab'} onClick={() => setPage('exceptions')}>Exception register</button>
-          <button className={page === 'equipment' ? 'tab on' : 'tab'} onClick={() => { setOpenId(undefined); setListVisit((n) => n + 1); setPage('equipment'); }}>Logbooks</button>
-          <button className={page === 'breakdowns' ? 'tab on' : 'tab'} onClick={() => setPage('breakdowns')}>Breakdowns</button>
-          <button className={page === 'workorders' ? 'tab on' : 'tab'} onClick={() => { setWoId(undefined); setPage('workorders'); }}>Work orders</button>
-          {ownData && <button className={page === 'machinedata' ? 'tab on' : 'tab'} onClick={() => setPage('machinedata')}>Machine data</button>}
-          <button className={page === 'masterdata' ? 'tab on' : 'tab'} onClick={() => setPage('masterdata')}>Master data</button>
+          <Help text={NAV_HELP.home}><button className={page === 'home' ? 'tab on' : 'tab'} onClick={() => setPage('home')}>Logbook analytics</button></Help>
+          <Help text={NAV_HELP.exceptions}><button className={page === 'exceptions' ? 'tab on' : 'tab'} onClick={() => setPage('exceptions')}>Exception register</button></Help>
+          <Help text={NAV_HELP.equipment}><button className={page === 'equipment' ? 'tab on' : 'tab'} onClick={() => { setOpenId(undefined); setListVisit((n) => n + 1); setPage('equipment'); }}>Logbooks</button></Help>
+          <Help text={NAV_HELP.breakdowns}><button className={page === 'breakdowns' ? 'tab on' : 'tab'} onClick={() => setPage('breakdowns')}>Breakdowns</button></Help>
+          <Help text={NAV_HELP.workorders}><button className={page === 'workorders' ? 'tab on' : 'tab'} onClick={() => { setWoId(undefined); setPage('workorders'); }}>Work orders</button></Help>
+          {ownData && <Help text={NAV_HELP.machinedata}><button className={page === 'machinedata' ? 'tab on' : 'tab'} onClick={() => setPage('machinedata')}>Machine data</button></Help>}
+          <Help text={NAV_HELP.masterdata}><button className={page === 'masterdata' ? 'tab on' : 'tab'} onClick={() => setPage('masterdata')}>Master data</button></Help>
           {(can(me, 'settings.draft') || can(me, 'settings.approve')) && (
-            <button className={page === 'settings' ? 'tab on' : 'tab'} onClick={() => setPage('settings')}>Logbook settings</button>
+            <Help text={NAV_HELP.settings}><button className={page === 'settings' ? 'tab on' : 'tab'} onClick={() => setPage('settings')}>Logbook settings</button></Help>
           )}
         </nav>
         <ScanBox onOpen={(id) => { setOpenId(id); setPage('equipment'); setMenuOpen(false); }} />
@@ -217,7 +219,7 @@ function ScanBox({ onOpen }: { onOpen: (id: number) => void }) {
   };
   return (
     <form className="scan" onSubmit={(e) => { e.preventDefault(); void go(); }}>
-      <input value={code} onChange={(e) => { setCode(e.target.value); setMiss(false); }} placeholder="Scan or type ID" aria-label="Scan or type the item ID" />
+      <Help text={NAV_HELP.scan}><input value={code} onChange={(e) => { setCode(e.target.value); setMiss(false); }} placeholder="Scan or type ID" aria-label="Scan or type the item ID" /></Help>
       {miss && <span className="error" role="alert">Not in the Logbook</span>}
     </form>
   );

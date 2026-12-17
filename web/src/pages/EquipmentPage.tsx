@@ -3,6 +3,8 @@ import { api, nDays, useOf, UNSIGNED_OLDER, unsignedOlder, cleaningText, daysLef
 import { SignDialog } from '../components/SignDialog.js';
 import { ReasonDialog } from '../components/ReasonDialog.js';
 import { StatusChip } from '../components/StatusChip.js';
+import { Help } from '../components/Help.js';
+import { MACHINE_HELP, stateHelp, TIMELINE_HELP } from '../help.js';
 import { EntryForm } from './EntryForm.js';
 import { HistoryCard } from './HistoryCard.js';
 import { VoiceNoteDialog } from '../components/VoiceNote.js';
@@ -130,7 +132,7 @@ export function EquipmentPage({ me, openId }: { me: Me; openId?: number }) {
           <button key={i.id} className={`tile with-fig state-${byId.get(i.id)?.state ?? 'loading'}`} onClick={() => setSelected(i.id)}>
             <span className="tile-fig" aria-hidden="true"><ItemFigure equipment={i} /></span>
             <span className="tile-text">
-              <strong>{i.code} <StatusChip status={byId.get(i.id)} /></strong>
+              <strong>{i.code} <StatusChip status={byId.get(i.id)} hours={{ dirty: i.dirtyHoldHours, clean: i.cleanHoldHours }} /></strong>
               <span>{i.name}</span>
               <span className="muted">{i.location}{i.type ? `${i.location ? ' · ' : ''}${i.type}` : ''}</span>
             </span>
@@ -256,10 +258,10 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
     const breakdown = e.logbookType === 'maintenance' && e.data.kind === 'breakdown';
     const wo = breakdown ? wos.find((w) => w.entryId === e.entryId) : undefined;
     const buttons = [
-      e.inProgress && e.logbookType === 'equipment_use' && <button key="end" onClick={() => setEnding(e)}>End use</button>,
+      e.inProgress && e.logbookType === 'equipment_use' && <Help key="end" text={TIMELINE_HELP.endUse}><button onClick={() => setEnding(e)}>End use</button></Help>,
       e.inProgress && e.logbookType === 'change_over' && mayRecord('change_over') && <button key="endco" onClick={() => void endChangeOver(e)}>End change over</button>,
       e.inProgress && e.logbookType === 'maintenance' && mayRecord('maintenance') && <button key="repair" onClick={() => setForm({ type: 'maintenance', completing: e })}>Complete repair</button>,
-      e.awaitingVerification && isVerifier && !e.inProgress && <button key="verify" className="primary" onClick={() => setVerifying(e)}>Verify</button>,
+      e.awaitingVerification && isVerifier && !e.inProgress && <Help key="verify" text={TIMELINE_HELP.verify}><button className="primary" onClick={() => setVerifying(e)}>Verify</button></Help>,
       breakdown && can(me, 'breakdown.release') && e.signatures.some((g) => g.meaning === 'verified') && !e.signatures.some((g) => g.meaning === 'released') &&
         <button key="release" className="primary" onClick={() => void startRelease(e)}>Release to service</button>,
       breakdown && <button key="snap" onClick={() => setSnapping(e.id)}>📈 Machine readings</button>,
@@ -267,8 +269,8 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
       breakdown && can(me, 'workorder.raise') && (wo
         ? <button key="wo" onClick={() => { setWoOpen(wo.id); setTab('workorders'); }}>Work order {wo.number}</button>
         : <button key="wo" onClick={() => setRaisingFor(e)}>Raise work order</button>),
-      e.mayCorrect && !e.inProgress && <button key="correct" onClick={() => setForm({ type: e.logbookType, correcting: e })}>Correct</button>,
-      e.version > 1 && <button key="history" onClick={async () => setHistory(await api<Entry[]>('GET', `/api/entries/${e.id}/versions`))}>History</button>,
+      e.mayCorrect && !e.inProgress && <Help key="correct" text={TIMELINE_HELP.correct}><button onClick={() => setForm({ type: e.logbookType, correcting: e })}>Correct</button></Help>,
+      e.version > 1 && <Help key="history" text={TIMELINE_HELP.history}><button onClick={async () => setHistory(await api<Entry[]>('GET', `/api/entries/${e.id}/versions`))}>History</button></Help>,
     ].filter(Boolean);
     return buttons.length ? <>{buttons}</> : null;
   };
@@ -305,7 +307,7 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
         <div className="mp-right">
           <div className="mp-state statusbar">
             {hero && status && <>
-              <span className={`mp-big tone-${hero.tone}`}><i aria-hidden="true" />{hero.text}</span>
+              <Help text={stateHelp(status.state, { dirty: equipment.dirtyHoldHours, clean: equipment.cleanHoldHours }) || MACHINE_HELP.hero}><span className={`mp-big tone-${hero.tone}`}><i aria-hidden="true" />{hero.text}</span></Help>
               {hero.until && <span className="mp-until">{hero.until}</span>}
               {!status.inUse && status.lastTrueBatchUse && <span className="mp-until">Last used by {useOf(status.lastTrueBatchUse.source)} {status.lastTrueBatchUse.batch} in {status.lastTrueBatchUse.source}{status.lastTrueBatchUse.step && ` (${status.lastTrueBatchUse.step})`}, ended {plantTime(status.lastTrueBatchUse.endedAt)}</span>}
               {status.calibrationDue && <span className="mp-until">Calibration due {plantDay(status.calibrationDue)}</span>}
@@ -333,8 +335,8 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
       {status && <HealthRow cards={healthCards(equipment, status, entries)} />}
       <div className="mp-views" role="group" aria-label="Item views" ref={tabsRef}>
         {VIEWS.filter((v) => v.key !== 'predictive' || predictiveApplies).map((v) => (
-          <button key={v.key} aria-pressed={tab === v.key} className={tab === v.key ? 'on' : ''}
-            onClick={() => { if (v.key === 'workorders') setWoOpen(null); setTab(v.key); }}>{v.label}{v.key === 'workorders' ? woCount(wos) : ''}</button>
+          <Help key={v.key} text={MACHINE_HELP.tabs[v.key]}><button aria-pressed={tab === v.key} className={tab === v.key ? 'on' : ''}
+            onClick={() => { if (v.key === 'workorders') setWoOpen(null); setTab(v.key); }}>{v.label}{v.key === 'workorders' ? woCount(wos) : ''}</button></Help>
         ))}
       </div>
       {error && <p className="error">{error}</p>}
@@ -343,7 +345,7 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
           <div className="mp-col">
             {status && hasCleaningCycle(equipment) && (
               <section className="mp-card" aria-label="Cleaning cycle">
-                <SectionHead icon="cycle" title="Cleaning cycle" sub="Where this item is now, and how much time is left" />
+                <SectionHead icon="cycle" title="Cleaning cycle" sub="Where this item is now, and how much time is left" help={MACHINE_HELP.cycleSection} />
                 <MachineCycle equipment={equipment} status={status} entries={entries} />
                 <CleaningTimeBars equipment={equipment} status={status} />
               </section>
@@ -362,13 +364,13 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
         <div className="mp-stack">
           {equipment.kind !== 'area' && (
             <section className="mp-card" aria-label="Predictive maintenance">
-              <SectionHead icon="pm" title="Predictive maintenance" sub="Machine data and wear trends, what to do and by when" />
+              <SectionHead icon="pm" title="Predictive maintenance" sub="Machine data and wear trends, what to do and by when" help={MACHINE_HELP.predictiveMaintenance} />
               <MachineCondition equipment={equipment} me={me} onOpenWorkOrder={(id) => { setWoOpen(id); setTab('workorders'); }} empty />
             </section>
           )}
           {calApplies && (
             <section className="mp-card" aria-label="Predictive calibration">
-              <SectionHead icon="cal" title="Predictive calibration" sub="Drift against the tolerance, and when it may go out of tolerance" />
+              <SectionHead icon="cal" title="Predictive calibration" sub="Drift against the tolerance, and when it may go out of tolerance" help={MACHINE_HELP.predictiveCalibration} />
               <CalibrationPanel equipmentId={equipment.id} onOpenWorkOrder={(id) => { setWoOpen(id); setTab('workorders'); }} />
             </section>
           )}

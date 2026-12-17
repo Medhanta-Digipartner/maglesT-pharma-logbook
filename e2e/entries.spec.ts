@@ -46,7 +46,10 @@ test('LB-04: an entry for an activity more than 30 minutes ago needs a reason an
   await form.getByRole('button', { name: 'Save' }).click();
   await expect(form).toHaveCount(0);
   const row = entryCard(page, 'Noise from the gearbox');
-  await expect(row.getByText('Late entry')).toHaveAttribute('title', 'Transcribed from paper form 17');
+  // D-113: the reason shows in the hover help of the "Late entry" mark.
+  await row.getByText('Late entry').hover();
+  await expect(page.getByRole('tooltip')).toContainText('Transcribed from paper form 17');
+  await expect(row.getByText('Late entry')).toHaveAttribute('aria-describedby', /help/);
 });
 
 test('S11: buttons follow the server rules: QA records and corrects nothing; only the author or a supervisor corrects', async ({ page }) => {

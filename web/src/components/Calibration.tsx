@@ -4,6 +4,8 @@ import { SignDialog } from './SignDialog.js';
 import { ReasonDialog } from './ReasonDialog.js';
 import { Spark } from './Snapshot.js';
 import { RecCard, type Rec } from '../pages/Maintenance.js';
+import { Help } from './Help.js';
+import { CAL_HELP } from '../help.js';
 
 // D-102: predictive calibration of one item: drift chart, prediction, interval proposal (QA), out-of-tolerance impact,
 // and calibration watches on machine data. Advice only: the item's status and interval are not changed here.
@@ -97,12 +99,12 @@ export function CalibrationPanel({ equipmentId, onChanged, onOpenWorkOrder }: { 
       <DriftChart cals={r.calibrations} d={d} />
       <p className="cal-legend muted small"><span className="dot found" /> as found <span className="dot left" /> as left <span className="dot bad" /> as found out of tolerance · dashed: the drift ahead · band: tolerance</p>
       <dl className="details cal-facts">
-        <dt>Tolerance</dt><dd>{d.tolerance !== null ? `+/-${d.tolerance} ${d.unit}` : 'not set (item details)'}</dd>
-        <dt>Drift</dt><dd>{d.ratePer30 !== null ? `${d.ratePer30 > 0 ? '+' : ''}${d.ratePer30} ${d.unit} a month` : '-'} <span className="muted">({d.pairs} interval{d.pairs === 1 ? '' : 's'}, {d.confidence} confidence)</span></dd>
-        <dt>Expected error today</dt><dd>{d.errorToday !== null ? `${d.errorToday} ${d.unit} (${d.pctOfTolerance} % of the tolerance)` : '-'}</dd>
-        <dt>Predicted out of tolerance</dt><dd className={d.ootDate && d.nextDue && d.ootDate < d.nextDue ? 'bad' : ''}>{d.ootDate ? plantDay(d.ootDate) : '-'}</dd>
-        <dt>Next calibration due</dt><dd>{d.nextDue ? plantDay(d.nextDue) : '-'}</dd>
-        <dt>Interval now</dt><dd>{d.currentDays ? `${d.currentDays} days` : '-'}{r.item.calibrationFrequencyDays ? ' (master data)' : ''}</dd>
+        <Help text={CAL_HELP['Tolerance']}><dt>Tolerance</dt></Help><dd>{d.tolerance !== null ? `+/-${d.tolerance} ${d.unit}` : 'not set (item details)'}</dd>
+        <Help text={CAL_HELP['Drift']}><dt>Drift</dt></Help><dd>{d.ratePer30 !== null ? `${d.ratePer30 > 0 ? '+' : ''}${d.ratePer30} ${d.unit} a month` : '-'} <span className="muted">({d.pairs} interval{d.pairs === 1 ? '' : 's'}, {d.confidence} confidence)</span></dd>
+        <Help text={CAL_HELP['Expected error today']}><dt>Expected error today</dt></Help><dd>{d.errorToday !== null ? `${d.errorToday} ${d.unit} (${d.pctOfTolerance} % of the tolerance)` : '-'}</dd>
+        <Help text={CAL_HELP['Predicted out of tolerance']}><dt>Predicted out of tolerance</dt></Help><dd className={d.ootDate && d.nextDue && d.ootDate < d.nextDue ? 'bad' : ''}>{d.ootDate ? plantDay(d.ootDate) : '-'}</dd>
+        <Help text={CAL_HELP['Next calibration due']}><dt>Next calibration due</dt></Help><dd>{d.nextDue ? plantDay(d.nextDue) : '-'}</dd>
+        <Help text={CAL_HELP['Interval now']}><dt>Interval now</dt></Help><dd>{d.currentDays ? `${d.currentDays} days` : '-'}{r.item.calibrationFrequencyDays ? ' (master data)' : ''}</dd>
       </dl>
       {d.reasons.length > 0 && !open && <ul className="reasons">{d.reasons.map((x) => <li key={x}>{x}</li>)}</ul>}
       </>}

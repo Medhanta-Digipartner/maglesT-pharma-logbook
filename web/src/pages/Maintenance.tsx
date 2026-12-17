@@ -4,6 +4,8 @@ import { SignDialog } from '../components/SignDialog.js';
 import { ReasonDialog } from '../components/ReasonDialog.js';
 import { PdmChartView } from '../components/PdmCharts.js';
 import type { PdmChart } from '../../../server/pdm-charts.js';
+import { Help } from '../components/Help.js';
+import { REC_HELP } from '../help.js';
 
 // D-101 (owner 15 Dec 2026): predictive maintenance in LEAD: recommendations (LEAD's machine data, LEAD's logbook history,
 // the Historian), each planned as a work order in one click or dismissed with a reason. Advice only.
@@ -45,18 +47,18 @@ export function RecCard({ x, mayDecide, reload, onOpenItem, onOpenWorkOrder, com
   return (
     <article className="card pdm-card" aria-label={`${x.code} ${x.modeName}`}>
       <header className="pdm-head">
-        <span className={`chip ${PRIORITY_CHIP[x.priority] ?? ''}`}>{PRIORITY_WORD[x.priority] ?? x.priority}</span>
-        <span className={`chip ${SOURCE_CHIP[x.source] ?? ''}`}>{x.sourceLabel}</span>
+        <Help text={REC_HELP.priority[x.priority]}><span className={`chip ${PRIORITY_CHIP[x.priority] ?? ''}`}>{PRIORITY_WORD[x.priority] ?? x.priority}</span></Help>
+        <Help text={REC_HELP.source[x.sourceLabel]}><span className={`chip ${SOURCE_CHIP[x.source] ?? ''}`}>{x.sourceLabel}</span></Help>
         {x.status === 'planned' && <span className="chip chip-ok">Planned</span>}
         <h2>{!compact && <>{onOpenItem && x.equipmentId ? <button className="link dark inline" onClick={() => onOpenItem(x.equipmentId!)}>{x.code}</button> : x.code} · </>}{x.modeName}{x.rule === 'repeat' ? ' (repeat failure)' : ''}</h2>
       </header>
       {!compact && x.name && <p className="muted">{x.name}{x.place ? ` · ${x.place}` : ''}</p>}
       <dl className="details pdm-details">
-        <dt>What</dt><dd>{x.action}{x.checks && <><br /><span className="muted">Also check: {x.checks}</span></>}</dd>
-        <dt>By when</dt><dd><strong>{plantDay(x.dueDate)}</strong></dd>
-        <dt>Why</dt><dd><ul className="plain">{x.reasons.slice(0, 3).map((t, i) => <li key={i}>{t}</li>)}</ul></dd>
-        {x.effect && <><dt>If ignored</dt><dd>{x.effect}</dd></>}
-        <dt>Confidence</dt><dd>{x.confidence[0]!.toUpperCase() + x.confidence.slice(1)}</dd>
+        <Help text={REC_HELP.what}><dt>What</dt></Help><dd>{x.action}{x.checks && <><br /><span className="muted">Also check: {x.checks}</span></>}</dd>
+        <Help text={REC_HELP.byWhen}><dt>By when</dt></Help><dd><strong>{plantDay(x.dueDate)}</strong></dd>
+        <Help text={REC_HELP.why}><dt>Why</dt></Help><dd><ul className="plain">{x.reasons.slice(0, 3).map((t, i) => <li key={i}>{t}</li>)}</ul></dd>
+        {x.effect && <><Help text={REC_HELP.ifIgnored}><dt>If ignored</dt></Help><dd>{x.effect}</dd></>}
+        <Help text={REC_HELP.confidence}><dt>Confidence</dt></Help><dd><Help text={REC_HELP.level[x.confidence] ?? REC_HELP.confidence}><span>{x.confidence[0]!.toUpperCase() + x.confidence.slice(1)}</span></Help></dd>
       </dl>
       {x.chart && <PdmChartView c={x.chart} />}
       <div className="actions">

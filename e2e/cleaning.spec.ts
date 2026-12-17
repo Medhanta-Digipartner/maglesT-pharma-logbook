@@ -23,7 +23,7 @@ test('LB-07: after use the equipment is dirty and blocked until a cleaning verif
   await expect(form.getByLabel('Why the use ends')).toBeVisible();
   await form.getByLabel('Why the use ends').fill('Batch finished');
   await form.getByRole('button', { name: 'End use' }).click();
-  await expect(statusBar(page)).toContainText('Dirty');
+  await expect(statusBar(page)).toContainText('Needs cleaning');
   await expect(page.locator('.mp-timeline')).toContainText('Batch finished');
 
   // A new use is refused with the reason.
@@ -62,7 +62,7 @@ test('LB-07: after use the equipment is dirty and blocked until a cleaning verif
   await expect(statusBar(page)).toContainText('In use');
 });
 
-test('LB-07: past its clean-hold time the equipment shows Clean expired and use is blocked', async ({ page }) => {
+test('LB-07: past its clean-hold time the equipment shows "Clean status ran out" and use is blocked', async ({ page }) => {
   const { id, code } = await newEquipment({ cleanHoldHours: 24 });
   await cleanVerified(id);
   // As if a day had passed since the cleaning.
@@ -75,7 +75,7 @@ test('LB-07: past its clean-hold time the equipment shows Clean expired and use 
 
   await logIn(page, 'op1');
   await openLogbook(page, code);
-  await expect(statusBar(page)).toContainText('Clean expired');
+  await expect(statusBar(page)).toContainText('Clean status ran out');
   await expect(statusBar(page)).toContainText('Clean-hold time expired');
   await newEntry(page, 'Operation (use)');
   const form = page.getByRole('dialog');
@@ -103,6 +103,7 @@ test('LB-07: once the dirty hold ran out, the cleaning form asks why the cleanin
 
   await logIn(page, 'op1');
   await openLogbook(page, code);
+  await expect(statusBar(page)).toContainText('Not cleaned in time');
   await expect(statusBar(page)).toContainText(/Dirty-hold time expired at \d{1,2} [A-Z][a-z]{2} \d{4}, \d\d:\d\d IST: the cleaning is late; clean, verify and record why\./);
   await newEntry(page, 'Cleaning');
   const form = page.getByRole('dialog');

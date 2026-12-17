@@ -2,6 +2,8 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, plantDay, plantTime, refusalLines, type BreakdownItem, type Equipment, type Me, type Due, DUE_LABEL } from '../api.js';
 import { SignDialog } from '../components/SignDialog.js';
 import { serverNowMs, plantDayFromNow } from '../clock.js';
+import { Help } from '../components/Help.js';
+import { WO_HELP } from '../help.js';
 
 // Engineering work orders (owner decision, 22 Nov 2026): a list, a page per work order, a tab on the equipment page.
 // Raised from a breakdown, a due preventive maintenance or calibration, or by hand; people are picked from the list.
@@ -19,7 +21,7 @@ const KINDS: [string, string][] = [['breakdown', 'Breakdown'], ['preventive', 'P
 const problemsOf = (err: unknown) => refusalLines(err, {}).join(' ');
 
 export const woStatusChip = (w: Pick<WorkOrder, 'status' | 'statusLabel' | 'overdue'>) => (
-  <><span className={`chip ${STATUS_CHIP[w.status]}`}>{w.statusLabel}</span>{w.overdue && <> <span className="chip chip-bad">Overdue</span></>}</>
+  <><Help text={WO_HELP.status[w.status]}><span className={`chip ${STATUS_CHIP[w.status]}`}>{w.statusLabel}</span></Help>{w.overdue && <> <Help text={WO_HELP.overdue}><span className="chip chip-bad">Overdue</span></Help></>}</>
 );
 const mayRaise = (me: Me) => me.permissions.includes('logbook.workorder.raise');
 
@@ -97,7 +99,7 @@ function Table({ items, onOpen, showItem }: { items: WorkOrder[]; onOpen: (id: n
   return (
     <div className="table-wrap">
       <table>
-        <thead><tr><th>Number</th>{showItem && <th>Item</th>}<th>Kind</th><th>Title</th><th>Status</th><th>Assigned to</th><th>Raised</th><th>Target date</th><th>Closed</th></tr></thead>
+        <thead><tr>{['Number', ...(showItem ? ['Item'] : []), 'Kind', 'Title', 'Status', 'Assigned to', 'Raised', 'Target date', 'Closed'].map((c) => <Help key={c} text={WO_HELP.head[c]}><th>{c}</th></Help>)}</tr></thead>
         <tbody>
           {items.map((w) => (
             <tr key={w.id} className="clickable" onClick={() => onOpen(w.id)}>

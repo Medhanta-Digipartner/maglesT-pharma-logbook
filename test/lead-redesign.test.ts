@@ -29,7 +29,7 @@ describe('LEAD redesign: item page', () => {
   it('the big status keeps the status chip words and adds a plain hint', () => {
     expect(heroState(status({ cleanUntil: '2026-12-19T11:17:00Z' }))).toMatchObject({ text: 'Clean · ready to use', tone: 'ok' });
     expect(heroState(status({ cleanUntil: '2026-12-19T11:17:00Z' })).until).toMatch(/^Stays clean until 19 Dec 2026, 16:47 IST$/);
-    expect(heroState(status({ state: 'dirty' }))).toMatchObject({ text: 'Dirty · clean before use', tone: 'warn' });
+    expect(heroState(status({ state: 'dirty' }))).toMatchObject({ text: 'Needs cleaning · before the next use', tone: 'warn' });
     expect(heroState(status({ state: 'out_of_service', blockers: ['Out of service'] }))).toMatchObject({ text: 'Out of service · breakdown', tone: 'bad' });
     const inUse = heroState(status({ state: 'in_use', inUse: { entryId: 1, productId: null, batch: 'B-1', stage: 'Blending', since: '2026-12-17T08:00:00Z', source: 'Logbook' } }));
     expect(inUse.text).toBe('In use');

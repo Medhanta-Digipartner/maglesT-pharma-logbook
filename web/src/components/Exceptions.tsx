@@ -4,6 +4,8 @@ import { SignDialog } from './SignDialog.js';
 import { ExceptionFlow } from './Diagrams.js';
 import { toast } from '../motion.js';
 import { SectionHead } from '../pages/MachineView.js';
+import { Help } from './Help.js';
+import { EXC_HELP, limitHelp } from '../help.js';
 
 // D-80 (owner decision, 20 Nov 2026): every missed limit is an exception in the Logbook. A person holding
 // logbook.exception.decide closes it here (reason and e-signature) or sends it to Deviations, which files only those.
@@ -97,18 +99,18 @@ export function Exceptions({ data, onOpen, onChanged }: { data: Overdue; onOpen:
     <section className="dash-panel" aria-label="Missed limits">
       <div className="panel-head"><h2>Missed limits</h2>
         <div className="seg" role="group" aria-label="Show">
-          <button aria-pressed={view === 'waiting'} className={view === 'waiting' ? 'on' : ''} disabled={busy} onClick={() => void pick('waiting')}>
-            Waiting <span className={`pill ${waiting > 0 ? 'bad' : ''}`}>{waiting}</span></button>
-          <button aria-pressed={view === 'decided'} className={view === 'decided' ? 'on' : ''} disabled={busy} title="decided in the last 90 days" onClick={() => void pick('decided')}>
-            Decided <span className="pill">{data.decided}</span></button>
+          <Help text={EXC_HELP.waiting}><button aria-pressed={view === 'waiting'} className={view === 'waiting' ? 'on' : ''} disabled={busy} onClick={() => void pick('waiting')}>
+            Waiting <span className={`pill ${waiting > 0 ? 'bad' : ''}`}>{waiting}</span></button></Help>
+          <Help text={EXC_HELP.decided}><button aria-pressed={view === 'decided'} className={view === 'decided' ? 'on' : ''} disabled={busy} onClick={() => void pick('decided')}>
+            Decided <span className="pill">{data.decided}</span></button></Help>
         </div></div>
       {!data.mayDecide && <p className="muted">Only a person who may decide exceptions can close a missed limit or send it to DIVE.</p>}
       {types.length > 1 && (
         <div className="exc-filters" role="group" aria-label="Type">
-          <button type="button" className={type === 'all' ? 'exc-chip on' : 'exc-chip'} aria-pressed={type === 'all'} onClick={() => setType('all')}>All {loaded.length}</button>
+          <Help text={EXC_HELP.type.all}><button type="button" className={type === 'all' ? 'exc-chip on' : 'exc-chip'} aria-pressed={type === 'all'} onClick={() => setType('all')}>All {loaded.length}</button></Help>
           {types.map((t) => (
-            <button key={t} type="button" className={`exc-chip act-${t}${type === t ? ' on' : ''}`} aria-pressed={type === t} onClick={() => setType(t)}>
-              {EXC_TYPE_LABEL[t]} {loaded.filter((e) => excType(e.label) === t).length}</button>
+            <Help key={t} text={EXC_HELP.type[t]}><button type="button" className={`exc-chip act-${t}${type === t ? ' on' : ''}`} aria-pressed={type === t} onClick={() => setType(t)}>
+              {EXC_TYPE_LABEL[t]} {loaded.filter((e) => excType(e.label) === t).length}</button></Help>
           ))}
         </div>
       )}
@@ -119,13 +121,13 @@ export function Exceptions({ data, onOpen, onChanged }: { data: Overdue; onOpen:
           {events.map((e) => (
           <tr key={e.id} className={`act-${excType(e.label)}`}>
             <td><button className="link" onClick={() => onOpen(e.equipmentId)}><strong>{e.code}</strong></button> {e.name}</td>
-            <td><span className="exc-type" title={e.label !== plainLimit(e.label) ? `Recorded as: ${e.label}` : undefined}>{plainLimit(e.label)}</span></td><td>{plantTime(e.dueAt)}</td>
+            <td><Help text={`${limitHelp(e.label)}${e.label !== plainLimit(e.label) ? ` Recorded as: ${e.label}.` : ''}`}><span className="exc-type">{plainLimit(e.label)}</span></Help></td><td>{plantTime(e.dueAt)}</td>
             <td>
               <Outcome e={e} linked={data.linked} />
               {!e.decision && data.mayDecide && (
                 <div className="actions">
-                  <button onClick={() => { setReason(''); setClosing(e); }}>Close here</button>
-                  <button disabled={!data.linked} title={data.linked ? '' : 'DIVE is not linked'} onClick={() => void send(e)}>Send to DIVE</button>
+                  <Help text={EXC_HELP.closeHere}><button onClick={() => { setReason(''); setClosing(e); }}>Close here</button></Help>
+                  <Help text={data.linked ? EXC_HELP.sendToDive : `${EXC_HELP.sendToDive} DIVE is not linked on this site, so this is off.`}><button aria-disabled={!data.linked || undefined} className={data.linked ? '' : 'is-off'} onClick={() => { if (data.linked) void send(e); }}>Send to DIVE</button></Help>
                 </div>
               )}
             </td>
