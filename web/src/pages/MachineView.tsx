@@ -450,20 +450,6 @@ export function DetailsCard({ equipment: e, status, lastBatchText, lastProduct, 
   );
 }
 
-// ---------------------------------------------------------------- icon tile
-
-export function KindIcon({ kind }: { kind: Equipment['kind'] }) {
-  if (kind === 'area') return (
-    <svg viewBox="0 0 24 24" width="40" height="40" aria-hidden="true"><path d="M3 21V8l9-5 9 5v13h-6v-7H9v7z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /></svg>);
-  if (kind === 'instrument') return (
-    <svg viewBox="0 0 24 24" width="40" height="40" aria-hidden="true"><circle cx="12" cy="13" r="8" fill="none" stroke="currentColor" strokeWidth="1.8" />
-      <path d="M12 13l4-4M9 3h6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>);
-  return (
-    <svg viewBox="0 0 24 24" width="40" height="40" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" strokeWidth="1.8" />
-      <path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-      <circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" strokeWidth="1.8" /></svg>);
-}
-
 /** The schedules from master data, in words. */
 export function SchedulesCard({ equipment: e }: { equipment: Equipment }) {
   const rows: [string, string][] = [

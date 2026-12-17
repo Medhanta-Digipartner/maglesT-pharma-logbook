@@ -17,8 +17,10 @@ import { inSelection, LogbookFilter, rememberSelection, rememberedSelection } fr
 import { QrLabelDialog } from '../components/QrLabel.js';
 import type { Selection } from '../../../shared/taxonomy.js';
 import { serverNow } from '../clock.js';
-import { CalibrationCard, DetailsCard, healthCards, HealthRow, heroState, KindIcon, LatestCard, MachineHealthCard, SchedulesCard, SectionHead, SignatureList, Timeline } from './MachineView.js';
+import { CalibrationCard, DetailsCard, healthCards, HealthRow, heroState, LatestCard, MachineHealthCard, SchedulesCard, SectionHead, SignatureList, Timeline } from './MachineView.js';
 import { useSlidingTab } from '../motion.js';
+import { ItemFigure } from '../assets/figures/Figure.js';
+import { CleaningTimeBars, hasCleaningCycle, MachineCycle } from '../components/Diagrams.js';
 
 const CORE_TYPES = ['equipment_use', 'equipment_cleaning', 'change_over', 'maintenance', 'calibration', 'requalification', 'area_cleaning', 'general_log',
   'steriliser_cycle', 'steriliser_test', 'glove_integrity', 'pressure_reading', 'room_move'];
@@ -125,10 +127,13 @@ export function EquipmentPage({ me, openId }: { me: Me; openId?: number }) {
       )}
       <div className="tiles">
         {shown.slice(0, limit).map((i) => (
-          <button key={i.id} className={`tile state-${byId.get(i.id)?.state ?? 'loading'}`} onClick={() => setSelected(i.id)}>
-            <strong>{i.code} <StatusChip status={byId.get(i.id)} /></strong>
-            <span>{i.name}</span>
-            <span className="muted">{i.location}{i.type ? `${i.location ? ' · ' : ''}${i.type}` : ''}</span>
+          <button key={i.id} className={`tile with-fig state-${byId.get(i.id)?.state ?? 'loading'}`} onClick={() => setSelected(i.id)}>
+            <span className="tile-fig" aria-hidden="true"><ItemFigure equipment={i} /></span>
+            <span className="tile-text">
+              <strong>{i.code} <StatusChip status={byId.get(i.id)} /></strong>
+              <span>{i.name}</span>
+              <span className="muted">{i.location}{i.type ? `${i.location ? ' · ' : ''}${i.type}` : ''}</span>
+            </span>
           </button>
         ))}
       </div>
@@ -291,7 +296,7 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
       <nav className="mp-crumb" aria-label="Back"><button className="link dark" onClick={onBack}>← All equipment</button>{equipment.location && <span> · {equipment.location}</span>}</nav>
       {showLabel && <QrLabelDialog items={[{ code: equipment.code, name: equipment.name, qrUrl: equipment.qrUrl }]} onClose={() => setShowLabel(false)} />}
       <section className="mp-hero" aria-label="Item">
-        <div className="mp-icon"><KindIcon kind={equipment.kind} /></div>
+        <div className="mp-icon"><ItemFigure equipment={equipment} idle /></div>
         <div className="mp-title">
           <h1><span className="mp-code">{equipment.code}</span> {equipment.name}{!equipment.active && <> <span className="chip chip-bad">Retired</span></>}</h1>
           {placeLine && <p className="mp-place">{placeLine}</p>}
@@ -335,6 +340,13 @@ function Logbook({ me, equipment, onBack }: { me: Me; equipment: Equipment; onBa
       {tab === 'overview' && (
         <div className="mp-grid">
           <div className="mp-col">
+            {status && hasCleaningCycle(equipment) && (
+              <section className="mp-card" aria-label="Cleaning cycle">
+                <SectionHead icon="cycle" title="Cleaning cycle" sub="Where this item is now, and how much time is left" />
+                <MachineCycle equipment={equipment} status={status} entries={entries} />
+                <CleaningTimeBars equipment={equipment} status={status} />
+              </section>
+            )}
             <LatestCard entries={entries} onAll={() => setTab('log')} />
           </div>
           <div className="mp-col">

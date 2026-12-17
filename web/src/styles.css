@@ -1118,7 +1118,8 @@ button.link.inline { padding: 0; min-height: 0; font-weight: inherit; }
 .exc-chip { border-radius: 30px; padding: 5px 12px; min-height: 34px; font-size: 0.84rem; font-weight: 700; background: var(--surface); border: 1px solid var(--border); color: var(--a-x, var(--text-2)); }
 .exc-chip.on { background: var(--a, var(--brand-2)); border-color: transparent; color: var(--surface); }
 .exc-table td, .exc-table th { padding: 14px 12px; vertical-align: middle; }
-.exc-table tbody tr { border-left: 3px solid var(--a, transparent); }
+.exc-table tbody td:first-child { box-shadow: inset 3px 0 0 var(--a, transparent); }
+section.mp-card + * { margin-top: 24px; }
 .exc-type { display: inline-block; background: var(--a-t); color: var(--a-x); border-radius: 30px; padding: 2px 10px; font-size: 0.8rem; font-weight: 700; }
 
 /* Top bar: brand, tabs (wrap to a second line when needed), scan and the user stay on one row; due cards left-aligned */
@@ -1130,3 +1131,53 @@ button.link.inline { padding: 0; min-height: 0; font-weight: inherit; }
 }
 .due-card2 { justify-items: stretch; justify-content: stretch; align-items: start; }
 .due-card2 .dc-top, .due-card2 .dc-what { justify-self: start; text-align: left; }
+
+/* ===== Diagrams and figures (owner, 17 Dec 2026): colours from the theme only ===== */
+.dg { margin: 6px 0 0; }
+.dg svg { display: block; width: 100%; height: auto; overflow: visible; }
+.dg figcaption { margin-top: 6px; color: var(--text-2); font-size: 0.88rem; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.dg-arrow { stroke: var(--line-strong); stroke-width: 2.4; fill: none; }
+.dg-arrowhead { fill: var(--line-strong); }
+.dg-return { stroke-dasharray: 5 6; }
+.dg-node.act-ok { --a: var(--ok-fill); --a-t: var(--ok-soft); --a-x: var(--ok); }
+.dg-node-disc { fill: var(--a-t); stroke: var(--a); stroke-width: 2; }
+.dg-node.on .dg-node-disc { fill: var(--a); }
+.dg-node-num { font-size: 16px; font-weight: 800; fill: var(--a-x); }
+.dg-node.on .dg-node-num { fill: var(--surface); }
+.dg-node-label { font-size: 15px; font-weight: 700; fill: var(--text-2); }
+.dg-node.on .dg-node-label { fill: var(--text); }
+.dg-here-ring { fill: none; stroke: var(--a); stroke-width: 2; opacity: 0.45; }
+.dg-here { font-size: 13.5px; font-weight: 800; fill: var(--a-x); letter-spacing: 0.02em; }
+.dg-cycle figcaption { font-weight: 650; color: var(--text); }
+.dg-timebars { display: grid; gap: 14px; margin-top: 16px; }
+.dg-tb-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: 0.9rem; }
+.dg-tb-head b { color: var(--a-x); } .dg-tb-head span { color: var(--text-2); font-weight: 650; }
+.dg-timebar svg { height: 30px; }
+.dg-track { fill: var(--border-soft); }
+.dg-fill { fill: var(--a); }
+.dg-timebar.over .dg-fill { fill: var(--danger-fill); }
+.dg-timebar.over .dg-tb-head span { color: var(--danger); }
+.dg-now-line { stroke: var(--text); stroke-width: 2.5; stroke-linecap: round; }
+.dg-tb-scale { display: flex; justify-content: space-between; color: var(--muted); font-size: 0.76rem; }
+.dg-seg.ok { fill: var(--ok-fill); } .dg-seg.warn { fill: var(--warn-fill); } .dg-seg.bad { fill: var(--danger-fill); }
+.dg-lbl { font-size: 12.5px; font-weight: 700; fill: var(--ok); } .dg-lbl.warn { fill: var(--warn); } .dg-lbl.bad { fill: var(--danger); }
+.dg-tick { font-size: 11.5px; fill: var(--muted); font-weight: 650; }
+.dg-dues { max-width: 680px; margin: 4px 0 18px; }
+.dg-formula { margin-top: 16px; padding: 14px 16px; border-radius: 12px; background: var(--surface-warm); border: 1px solid var(--border-soft); }
+.dg-eq { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 10px; }
+.dg-frac { display: grid; justify-items: center; } .dg-frac b { font-size: 1.35rem; } .dg-frac small { color: var(--muted); font-size: 0.78rem; }
+.dg-frac.res b { color: var(--brand-1); } .dg-op { font-size: 1.4rem; color: var(--muted); font-weight: 300; }
+.dg-formula svg { height: 20px; }
+.dg-key { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 2px; } .dg-key.ok { background: var(--ok-fill); } .dg-key.bad { background: var(--danger-fill); margin-left: 8px; }
+.dg-box.act-ok { --a: var(--ok-fill); --a-t: var(--ok-soft); --a-x: var(--ok); }
+.dg-box-bg { fill: var(--a-t); stroke: var(--a); stroke-width: 1.5; }
+.dg-box-title { font-size: 15px; font-weight: 800; fill: var(--a-x); }
+.dg-box-sub { font-size: 12.5px; fill: var(--text-2); }
+.dg-or { font-size: 13px; font-weight: 700; fill: var(--muted); font-style: italic; }
+
+/* Figures: hero tile and list thumbnails */
+.fig { display: block; }
+.tile.with-fig { grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 12px; }
+.tile-fig { width: 64px; height: 54px; border-radius: 12px; background: linear-gradient(145deg, var(--act-req-t), var(--act-pm-t)); padding: 4px; display: block; }
+.tile-fig .fig { width: 100%; height: 100%; }
+.tile-text { display: grid; gap: 4px; min-width: 0; justify-items: start; }

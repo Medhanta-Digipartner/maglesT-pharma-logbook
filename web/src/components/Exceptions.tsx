@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api, ApiError, plantTime } from '../api.js';
 import { SignDialog } from './SignDialog.js';
+import { ExceptionFlow } from './Diagrams.js';
+import { SectionHead } from '../pages/MachineView.js';
 
 // D-80 (owner decision, 20 Nov 2026): every missed limit is an exception in the Logbook. A person holding
 // logbook.exception.decide closes it here (reason and e-signature) or sends it to Deviations, which files only those.
@@ -154,8 +156,12 @@ export function ExceptionRegister({ onOpen }: { onOpen: (equipmentId: number) =>
       <h1>Exception register</h1>
       <p className="page-intro">A missed limit is an activity (cleaning, maintenance, calibration or requalification) that ran past its deadline. Each one is
         decided here: closed with a reason and e-signature, or sent to DIVE as a deviation.</p>
+      <section className="mp-card" aria-label="What happens to a missed limit">
+        <SectionHead icon="brk" title="What happens to a missed limit" sub="Every missed limit is decided once, with a reason and an e-signature" />
+        <ExceptionFlow dive={data ? data.linked : false} />
+      </section>
       {error && <p className="error">{error}</p>}
-      {!data && !error && <p className="muted">Loading…</p>}
+      {!data && !error && <div className="skel skel-block" aria-label="Loading" />}
       {data && <Exceptions data={data} onOpen={onOpen} onChanged={() => void load()} />}
     </>
   );

@@ -4,6 +4,7 @@ import { OVERDUE_PAGE, type Overdue } from '../components/Exceptions.js';
 import { api, nDays, useOf, daysLeft, DEADLINE_LABEL, plantDay, plantTime, timeLeft, timeText, type Due, type Entry, type Equipment, type EquipmentStatus, type Me } from '../api.js';
 import { serverNow } from '../clock.js';
 import { SectionHead } from './MachineView.js';
+import { DuesExplainer, OnTimeFormula } from '../components/Diagrams.js';
 
 // The in-page section links scroll without touching the URL hash (the app keeps its page in the hash).
 const jump = (id: string) => (e: { preventDefault: () => void }) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
@@ -260,6 +261,7 @@ function DueColumns({ items, onOpen }: { items: Item[]; onOpen: (id: number) => 
         </div></div>
       <p className="dues-explain">Activities coming due soon or already late. An item appears here once {DUE_SHARE}% of its allowed time has passed.
         <span className="dues-legend"><span><i className="l-late" />late</span><span><i className="l-soon" />due soon</span></span></p>
+      <DuesExplainer share={DUE_SHARE} />
       {withDues.length > 0 && (
         <div className="dues-grid">
           {withDues.map((c) => {
@@ -326,6 +328,7 @@ function OnTime({ c }: { c: Compliance | null }) {
             </div>); })}
         </div>
       </div>
+      <OnTimeFormula onTime={c.onTime} total={c.total} percent={c.percent} />
       <p className="formula muted">On time ÷ all that fell due × 100. An activity counts once it is verified (where verification applies). A missed limit counts against it, even if the activity was done later.</p>
     </section>
   );

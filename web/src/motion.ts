@@ -15,3 +15,20 @@ export function useSlidingTab(active: unknown) {
   }, [active]);
   return ref;
 }
+
+/** Adds "in-view" to the element once it scrolls into view (diagram arrows draw in, bars fill). Without
+ *  IntersectionObserver, at once. */
+export function useReveal<T extends Element>() {
+  const ref = useRef<T | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (typeof IntersectionObserver === 'undefined') { el.classList.add('in-view'); return; }
+    const io = new IntersectionObserver((list) => {
+      if (list.some((x) => x.isIntersecting)) { el.classList.add('in-view'); io.disconnect(); }
+    }, { threshold: 0.25 });
+    io.observe(el);
+    return () => io.disconnect();
+  });
+  return ref;
+}

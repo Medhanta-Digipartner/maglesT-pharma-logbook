@@ -98,3 +98,41 @@ describe('LEAD redesign: Logbook analytics dues in plain words', () => {
     expect(dueWords({ due: '2020-01-01', overdue: true })).toMatch(/^Was due 1 Jan 2020: \d+\u00a0days overdue$/);
   });
 });
+
+describe('LEAD redesign: figures and diagrams', () => {
+  it('picks the figure from the name and type, with fallbacks by kind', async () => {
+    const { figureFor } = await import('../web/src/assets/figures/Figure.js');
+    const f = (name: string, kind: Equipment['kind'] = 'equipment', type: string | null = null) => figureFor({ name, kind, type, code: 'X' });
+    expect(f('Tablet press 1 (45 station)')).toBe('tablet-press');
+    expect(f('Rapid mixer granulator 1')).toBe('blender');
+    expect(f('Octagonal blender 2')).toBe('blender');
+    expect(f('Fluid bed dryer 1')).toBe('fluid-bed-dryer');
+    expect(f('Steam steriliser 1')).toBe('steriliser');
+    expect(f('Autoclave 2')).toBe('steriliser');
+    expect(f('Platform balance', 'instrument')).toBe('balance');
+    expect(f('pH meter, QC', 'instrument')).toBe('ph-meter');
+    expect(f('AHU-01 compression suite')).toBe('ahu');
+    expect(f('Compression room 1', 'area')).toBe('room');
+    expect(f('Metal detector 2')).toBe('machine');
+    expect(f('Vernier caliper', 'instrument')).toBe('balance');
+  });
+
+  it('gives each figure instance its own gradient ids', async () => {
+    const { Figure } = await import('../web/src/assets/figures/Figure.js');
+    const html = renderToStaticMarkup(createElement('div', null, createElement(Figure, { figure: 'ahu' }), createElement(Figure, { figure: 'ahu' })));
+    const ids = [...html.matchAll(/id="([^"]+)"/g)].map((m) => m[1]);
+    expect(ids.length).toBeGreaterThan(10);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(html).toContain('role="img"');
+    expect(html).not.toContain('@@');
+  });
+
+  it('places the item in its cleaning cycle', async () => {
+    const { cycleStep, hasCleaningCycle } = await import('../web/src/components/Diagrams.js');
+    expect(cycleStep(eq(), status({ state: 'dirty' }), []).at).toBe('dirty');
+    expect(cycleStep(eq(), status({ state: 'clean' }), []).at).toBe('clean');
+    expect(cycleStep(eq(), status({ state: 'out_of_service' }), []).at).toBeNull();
+    expect(cycleStep(eq({ kind: 'area', cleaningBasis: 'frequency' }), status({ state: 'clean' }), []).steps).not.toContain('use');
+    expect(hasCleaningCycle(eq({ cleanHoldHours: null, dirtyHoldHours: null }))).toBe(false);
+  });
+});
